@@ -98,7 +98,7 @@ To run tests and compile both build variants:
 
 - **v0.1.0**: Advanced Model Profiling & NPU Optimization (runtime benchmark metrics and SoC auto-tuning).
 - **v0.2.0**: Advanced Interactive Home Screen AppWidgets.
-- **v0.3.0**: Wear OS Companion App support.
+- **v0.2.0**: Social features (friends abd peers)
 - **v0.4.0**: Optional Peer Accountability & Encrypted Challenges via Supabase.
 
 For detailed project milestones and architecture, see [PROJECT.md](PROJECT.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
