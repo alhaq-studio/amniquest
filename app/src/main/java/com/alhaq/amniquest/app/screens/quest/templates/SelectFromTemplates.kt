@@ -62,6 +62,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toColorInt
 import androidx.navigation.NavController
 import com.alhaq.amniquest.app.navigation.RootRoute
+import com.alhaq.amniquest.app.screens.components.AmniBadge
+import com.alhaq.amniquest.app.screens.components.AmniFilterChip
+import com.alhaq.amniquest.app.screens.components.AmniPrimaryButton
+import com.alhaq.amniquest.app.screens.components.AmniSectionCard
+import com.alhaq.amniquest.app.screens.components.AmniTopBar
 import com.alhaq.amniquest.data.IntegrationId
 import com.alhaq.amniquest.data.Template
 
@@ -84,19 +89,11 @@ fun SelectFromTemplates(
     val keyboardController = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Select from Templates",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground
-                )
+            AmniTopBar(
+                title = "Select from Templates",
+                onBack = { navController.popBackStack() }
             )
         }
     ) { paddingValues ->
@@ -198,28 +195,20 @@ fun SelectFromTemplates(
                                 contentPadding = PaddingValues(horizontal = 0.dp)
                             ) {
                                 item {
-                                    FilterChip(
-                                        onClick = { viewModel.setSelectedCategory(null) },
-                                        label = { Text("All") },
+                                    AmniFilterChip(
+                                        label = "All",
                                         selected = selectedCategory == null,
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                        )
+                                        onClick = { viewModel.setSelectedCategory(null) }
                                     )
                                 }
 
                                 items(categories) { category ->
-                                    FilterChip(
+                                    AmniFilterChip(
+                                        label = category,
+                                        selected = selectedCategory == category,
                                         onClick = {
                                             viewModel.setSelectedCategory(if (selectedCategory == category) null else category)
-                                        },
-                                        label = { Text(category) },
-                                        selected = selectedCategory == category,
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                        )
+                                        }
                                     )
                                 }
                             }
@@ -229,10 +218,9 @@ fun SelectFromTemplates(
 
                         // Results count
                         Text(
-                            text = "${filteredTemplates.size} templates found. These are contributed by the community and are not created or endorsed by AmniQuest.",
+                            text = "${filteredTemplates.size} offline templates available",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -246,19 +234,9 @@ fun SelectFromTemplates(
                                 showLoginRequiredDialog.value = true
                             } else {
                                 viewModel.selectTemplate(template)
-                                if(template.integration == IntegrationId.EXTERNAL_INTEGRATION){
-                                    Toast.makeText(context,"Make sure your browser is unlocked",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                                        data = Uri.parse(template.setupLink)
-                                    }
-                                    if (intent.resolveActivity(context.packageManager) != null) {
-                                        context.startActivity(intent)
-                                    }
-                                    navController.navigate("${IntegrationId.EXTERNAL_INTEGRATION.name}/ntg")
-
-                                }else{
+                                if (template.integration == IntegrationId.EXTERNAL_INTEGRATION) {
+                                    navController.navigate("${IntegrationId.EXTERNAL_INTEGRATION.name}/${template.id}")
+                                } else {
                                     navController.navigate(RootRoute.SetupTemplate.route)
                                 }
                             }
@@ -333,24 +311,34 @@ fun SelectFromTemplates(
         onClick: () -> Unit,
         modifier: Modifier = Modifier
     ) {
-        Card(
-            modifier = modifier
-                .fillMaxWidth()
-                .clickable { onClick() },
+        AmniSectionCard(
+            modifier = modifier,
+            onClick = onClick,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "Add custom quest",
-                    modifier = Modifier.size(24.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(10.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Add custom quest",
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
 
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(14.dp))
 
                 Column(
                     modifier = Modifier.weight(1f)
@@ -359,12 +347,14 @@ fun SelectFromTemplates(
                         text = "Create Custom Quest",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
 
                     Text(
                         text = "Build your own quest from scratch",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(top = 4.dp)
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp)
                     )
                 }
             }
@@ -377,16 +367,12 @@ private fun ActivityCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable { onClick() },
-        shape = RoundedCornerShape(12.dp)
+    AmniSectionCard(
+        modifier = modifier,
+        onClick = onClick
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -402,7 +388,7 @@ private fun ActivityCard(
                     )
             )
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
             Column(
                 modifier = Modifier.weight(1f)
@@ -410,7 +396,7 @@ private fun ActivityCard(
                 Text(
                     text = template.name,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -418,7 +404,7 @@ private fun ActivityCard(
 
                 Text(
                     text = template.description,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                     maxLines = 2,
@@ -440,40 +426,21 @@ private fun ActivityCard(
                     modifier = Modifier.padding(top = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
+                    AmniBadge(
                         text = template.category,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier
-                            .background(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = RoundedCornerShape(6.dp)
-                            )
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
-
-                    Text(
+                    AmniBadge(
                         text = template.integration.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier
-                            .background(
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                shape = RoundedCornerShape(6.dp)
-                            )
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                     )
-                    if(template.integration == IntegrationId.EXTERNAL_INTEGRATION){
-                        Text(
-                            text = "Unofficial",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier
-                                .background(
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    shape = RoundedCornerShape(6.dp)
-                                )
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                    if (template.integration == IntegrationId.EXTERNAL_INTEGRATION) {
+                        AmniBadge(
+                            text = "Offline Widget",
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }

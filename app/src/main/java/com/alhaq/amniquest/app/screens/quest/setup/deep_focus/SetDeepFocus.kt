@@ -47,6 +47,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.alhaq.amniquest.R
 import com.alhaq.amniquest.app.navigation.RootRoute
+import com.alhaq.amniquest.app.screens.components.AmniPrimaryButton
+import com.alhaq.amniquest.app.screens.components.AmniSecondaryButton
+import com.alhaq.amniquest.app.screens.components.AmniTopBar
 import com.alhaq.amniquest.app.screens.etc.MarkdownComposer
 import com.alhaq.amniquest.app.screens.etc.MdComponent
 import com.alhaq.amniquest.app.screens.etc.parseMarkdown
@@ -148,25 +151,23 @@ fun SetDeepFocus(editQuestId:String? = null,navController: NavHostController, vi
     }
     Scaffold(
         modifier = Modifier.safeDrawingPadding(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp),
-                        text = "Deep Focus",
-                        style = MaterialTheme.typography.headlineLarge,
-                    )
-                },
+            AmniTopBar(
+                title = if (editQuestId == null) "Deep Focus" else "Edit Deep Focus",
+                onBack = { navController.popBackStack() },
                 actions = {
-                    Icon(
-                        painter = painterResource(R.drawable.outline_help_24),
-                        contentDescription = "Help",
-                        modifier = Modifier.clickable{
+                    androidx.compose.material3.IconButton(
+                        onClick = {
                             navController.navigate("${RootRoute.IntegrationDocs.route}${IntegrationId.DEEP_FOCUS.name}")
-                        }.size(30.dp)
-                    )
+                        }
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.outline_help_24),
+                            contentDescription = "Help",
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             )
         }
@@ -179,54 +180,37 @@ fun SetDeepFocus(editQuestId:String? = null,navController: NavHostController, vi
                     .fillMaxSize()
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
 
-                CommonSetBaseQuest(viewModel.userCreatedOn,questInfoState, onAdvancedMdEditor = {
+                CommonSetBaseQuest(viewModel.userCreatedOn, questInfoState, onAdvancedMdEditor = {
                     parsedMarkdown.value = parseMarkdown(questInfoState.instructions)
 
                     isMdEditorVisible = true
                 })
 
-                OutlinedButton(
+                AmniSecondaryButton(
+                    text = "Selected App Exceptions (${selectedApps.size})",
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         viewModel.showAppSelectionDialog.value = true
-                    },
-                ) {
+                    }
+                )
 
-                    Text(
-                        text = "Selected App Exceptions ${selectedApps.size}",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-
-                SetFocusTimeUI(focusTimeConfig){
+                SetFocusTimeUI(focusTimeConfig) {
                     viewModel.focusTimeConfig.value = it
                 }
 
-                Button(
+                AmniPrimaryButton(
+                    text = if (editQuestId == null) "Create Quest" else "Save Changes",
+                    icon = Icons.Default.Done,
                     onClick = {
                         viewModel.isReviewDialogVisible.value = true
-
                     },
                     enabled = questInfoState.selectedDays.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Done,
-                            contentDescription = "Done"
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (editQuestId == null) "Create Quest" else "Save Changes",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
+                )
                 Spacer(Modifier.size(100.dp))
             }
 

@@ -59,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,7 +98,7 @@ fun SettingsScreen(
     var isEditionInfoDialogVisible by remember { mutableStateOf(false) }
     var isExportPasswordDialogVisible by remember { mutableStateOf(false) }
     var isImportPasswordDialogVisible by remember { mutableStateOf(false) }
-    var pendingExportUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var pendingExportPassword by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingImportContent by remember { mutableStateOf<String?>(null) }
 
     var isGeminiKeyDialogVisible by remember { mutableStateOf(false) }
@@ -109,9 +110,24 @@ fun SettingsScreen(
     val backupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
         onResult = { uri ->
-            uri?.let {
-                pendingExportUri = it
-                isExportPasswordDialogVisible = true
+            val pwd = pendingExportPassword
+            pendingExportPassword = null
+            uri?.let { targetUri ->
+                viewModel.exportBackupToUri(targetUri, pwd) { result ->
+                    result.onSuccess { bytesWritten ->
+                        Toast.makeText(
+                            context,
+                            "Backup exported successfully ($bytesWritten bytes)",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            context,
+                            "Failed to export backup: ${err.message ?: "Unknown error"}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
             }
         }
     )
@@ -196,29 +212,10 @@ fun SettingsScreen(
     if (isExportPasswordDialogVisible) {
         BackupPasswordDialog(
             title = "Export Encrypted Backup",
-            confirmLabel = "Export",
+            confirmLabel = "Choose File",
             onConfirm = { pwd ->
-                pendingExportUri?.let { uri ->
-                    viewModel.backupData(pwd.ifEmpty { null }) { jsonStr ->
-                        if (jsonStr != null) {
-                            try {
-                                val outputStream = try {
-                                    context.contentResolver.openOutputStream(uri, "wt")
-                                } catch (_: Exception) {
-                                    null
-                                } ?: context.contentResolver.openOutputStream(uri)
-                                outputStream?.use { stream ->
-                                    stream.write(jsonStr.toByteArray(Charsets.UTF_8))
-                                } ?: throw IllegalStateException("Unable to open output stream")
-                                Toast.makeText(context, "Backup exported successfully!", Toast.LENGTH_SHORT).show()
-                            } catch (e: Exception) {
-                                Toast.makeText(context, "Failed to write backup: ${e.message}", Toast.LENGTH_SHORT).show()
-                            }
-                        } else {
-                            Toast.makeText(context, "Backup creation failed", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
+                pendingExportPassword = pwd.ifEmpty { null }
+                backupLauncher.launch("amniquest_backup.json")
             },
             onDismiss = { isExportPasswordDialogVisible = false }
         )
@@ -336,6 +333,7 @@ fun SettingsScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0)
     ) { innerPadding ->
         Column(
@@ -506,7 +504,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { backupLauncher.launch("questphone_backup.json") },
+                        onClick = { isExportPasswordDialogVisible = true },
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Backup Data")
@@ -805,9 +803,8 @@ fun SettingsScreen(
             ) {
                 val currentEngine = viewModel.getValidationEngine()
                 val engineLabel = when (currentEngine) {
-                    "local" -> "Local On-Device AI (SigLIP 2 ONNX)"
                     "gemini_api" -> "Private Gemini API Key"
-                    else -> "AmniQuest Cloud Server"
+                    else -> "Local On-Device AI (SigLIP 2 ONNX)"
                 }
 
                 Text(

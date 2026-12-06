@@ -8,6 +8,8 @@ import com.alhaq.amniquest.app.theme.data.CustomColor
 interface BaseTheme  {
     fun getRootColorScheme() : ColorScheme
     fun getExtraColorScheme() : CustomColor
+    val isLightTheme: Boolean
+        get() = false
     @Composable fun ThemeObjects(innerPadding: PaddingValues)
     @Composable fun DeepFocusThemeObjects(innerPadding: PaddingValues,progres: Float, uniqueIdentifier:String) {}
     val name: String

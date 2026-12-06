@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Compline (Night Prayer) on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Compline (Night Prayer)",
+    "instructions": "Close the night peacefully with Compline or examen prayer.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      21,
+      24
+    ],
+    "startMinuteOfDay": 1260,
+    "endMinuteOfDay": 1440,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Write a short evening examen: one moment of grace and one hope for tomorrow.",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "an open book with printed pages",
+      "features": []
+    }
+  }
+}

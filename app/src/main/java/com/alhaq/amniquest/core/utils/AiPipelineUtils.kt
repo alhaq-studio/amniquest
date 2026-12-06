@@ -119,6 +119,24 @@ internal fun sanitizeZeroShotQueries(features: List<String>, taskDescription: St
 }
 
 /**
+ * Formats a human-readable query into SigLIP 2's canonical lowercase zero-shot prompt template
+ * ("this is a photo of <label>.") unless the query already uses a photo-of phrasing.
+ */
+internal fun formatSigLipZeroShotPrompt(query: String): String {
+    val normalized = query.trim().lowercase(Locale.US)
+    if (normalized.isEmpty()) return ""
+    return if (
+        normalized.startsWith("this is a photo of ") ||
+        normalized.startsWith("a photo of ") ||
+        normalized.startsWith("photo of ")
+    ) {
+        normalized
+    } else {
+        "this is a photo of $normalized."
+    }
+}
+
+/**
  * Extracts a [FloatArray] from an ONNX output logits tensor, supporting FLOAT, FLOAT16, BFLOAT16, and DOUBLE.
  */
 internal fun extractLogitsFloatArray(logitsTensor: OnnxTensor): FloatArray {

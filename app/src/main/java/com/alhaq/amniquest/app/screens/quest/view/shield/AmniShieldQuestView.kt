@@ -67,7 +67,8 @@ import com.alhaq.amniquest.backed.repositories.StatsRepository
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.core.contract.GuardianContract
 import com.alhaq.amniquest.core.core.utils.VibrationHelper
-import com.alhaq.amniquest.core.core.utils.formatHour
+import com.alhaq.amniquest.app.theme.LocalIs24HrClock
+import com.alhaq.amniquest.core.utils.managers.QuestHelper
 import com.alhaq.amniquest.data.CommonQuestInfo
 import com.alhaq.amniquest.data.game.InventoryItem
 import com.alhaq.amniquest.data.json
@@ -182,10 +183,13 @@ fun AmniShieldQuestView(
 
     Scaffold(
         modifier = Modifier.safeDrawingPadding(),
-        containerColor = LocalCustomTheme.current.getRootColorScheme().surface,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {},
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 actions = {
                     TopBarActions(coins, 0, isCoinsVisible = true)
                 }
@@ -266,7 +270,7 @@ fun AmniShieldQuestView(
             }
 
             Text(
-                text = "Time: ${formatHour(commonQuestInfo.time_range[0])} to ${formatHour(commonQuestInfo.time_range[1])}",
+                text = "Time: ${QuestHelper.formatQuestWindow(commonQuestInfo, LocalIs24HrClock.current)}",
                 style = MaterialTheme.typography.bodyLarge
             )
 

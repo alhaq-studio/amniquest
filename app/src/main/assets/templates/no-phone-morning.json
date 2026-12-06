@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete No Phone First 30 Mins on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "No Phone First 30 Mins",
+    "instructions": "Keep distracting apps locked for your first 30 minutes awake. Adjust the exact wake window in 5-minute steps.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      6,
+      7
+    ],
+    "startMinuteOfDay": 360,
+    "endMinuteOfDay": 390,
+    "isHardLock": true,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "How did starting your morning screen-free feel today?",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "a made bed in a bedroom",
+      "features": []
+    }
+  }
+}

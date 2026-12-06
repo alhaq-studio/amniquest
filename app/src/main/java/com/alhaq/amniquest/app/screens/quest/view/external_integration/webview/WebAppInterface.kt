@@ -165,31 +165,43 @@ class WebAppInterface(private val context: Context, private val webView: WebView
     }
     @JavascriptInterface
     fun fetchDataWithoutCorsAsync(url: String, headersJson: String?, callback: String) {
-        Log.d("Webview","Fetching without cors")
+        Log.d("Webview", "Fetching without cors")
         Thread {
             val result = try {
                 val builder = Request.Builder().url(url)
+                val headersBuilder = Headers.Builder()
+                var hasUserAgent = false
 
                 // Parse headers JSON from JS
                 headersJson?.let {
-                    val json = JSONObject(it)
-                    val headersBuilder = Headers.Builder()
-                    json.keys().forEach { key ->
-                        headersBuilder.add(key, json.getString(key))
+                    val jsonObj = JSONObject(it)
+                    jsonObj.keys().forEach { key ->
+                        if (key.equals("User-Agent", ignoreCase = true)) {
+                            hasUserAgent = true
+                        }
+                        headersBuilder.add(key, jsonObj.getString(key))
                     }
-                    builder.headers(headersBuilder.build())
                 }
+                if (!hasUserAgent) {
+                    headersBuilder.add(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                    )
+                }
+                builder.headers(headersBuilder.build())
 
                 val request = builder.build()
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
-                        "{\"error\":\"${response.code}\"}"
+                        "{\"error\":\"HTTP_${response.code}\",\"status\":${response.code}}"
                     } else {
                         response.body?.string() ?: "{}"
                     }
                 }
             } catch (e: IOException) {
-                "{\"error\":\"${e.message}\"}"
+                JSONObject().apply {
+                    put("error", e.message ?: "Network error")
+                }.toString()
             }
 
             // Post result back to JS callback on UI thread

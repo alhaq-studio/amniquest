@@ -42,6 +42,7 @@ import com.alhaq.amniquest.core.utils.evaluateZeroShotFeatures
 import com.alhaq.amniquest.core.utils.extractLogitsFloatArray
 import com.alhaq.amniquest.core.utils.formatAiMismatchShareText
 import com.alhaq.amniquest.core.utils.formatConfidenceScoresSummary
+import com.alhaq.amniquest.core.utils.formatSigLipZeroShotPrompt
 import com.alhaq.amniquest.core.utils.sanitizeZeroShotQueries
 import com.alhaq.amniquest.core.utils.shouldAttemptLocalFp16Fallback
 import com.alhaq.amniquest.core.workers.FileDownloadWorker
@@ -102,7 +103,6 @@ class AiSnapQuestViewVM @Inject constructor(
     private var modelId: String? = null
     private var isOnlineInferencing = false
 
-    private val client = TaskValidationClient()
     private val localNano = LocalGeminiNanoValidator(context)
 
     init {
@@ -136,12 +136,13 @@ class AiSnapQuestViewVM @Inject constructor(
         if (isCleared) return false
         return try {
             val settingsSp = context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
-            val engine = settingsSp.getString("validation_engine", "cloud") ?: "cloud"
+            val rawEngine = settingsSp.getString("validation_engine", "local") ?: "local"
+            val engine = if (rawEngine == "gemini_api") "gemini_api" else "local"
 
             if (overrideModelId == null && engine != "local") {
                 isOnlineInferencing = true
                 lastEvaluatedEngine.value = engine
-                lastEvaluatedModelId.value = if (engine == "gemini_api") "gemini-api" else "cloud-server"
+                lastEvaluatedModelId.value = "gemini-api"
                 return true
             }
 
@@ -326,7 +327,8 @@ class AiSnapQuestViewVM @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             resetResults()
             val settingsSp = context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
-            val engine = settingsSp.getString("validation_engine", "cloud") ?: "cloud"
+            val rawEngine = settingsSp.getString("validation_engine", "local") ?: "local"
+            val engine = if (rawEngine == "gemini_api") "gemini_api" else "local"
 
             if (engine == "local") {
                 runOfflineInference(onEvaluationComplete)
@@ -353,67 +355,33 @@ class AiSnapQuestViewVM @Inject constructor(
             val compressedFile = resizeAndCompressImage(photoFile, 1080, 50)
 
             val settingsSp = context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
-            val engine = settingsSp.getString("validation_engine", "cloud") ?: "cloud"
-            lastEvaluatedEngine.value = engine
-            lastEvaluatedModelId.value = if (engine == "gemini_api") "gemini-api" else "cloud-server"
+            lastEvaluatedEngine.value = "gemini_api"
+            lastEvaluatedModelId.value = "gemini-api"
             lastConfidenceSummary.value = null
 
-            if (engine == "gemini_api") {
-                val geminiKey = settingsSp.getString("gemini_api_key", null)
-                if (geminiKey.isNullOrBlank()) {
-                    results.value = TaskValidationClient.ValidationResult(
-                        isValid = false,
-                        reason = "Private Gemini API key is missing. Please configure it in your Profile settings."
-                    )
-                    currentStep.value = EvaluationStep.COMPLETED
-                    return
-                }
-                val geminiValidator = GeminiValidator()
-                geminiValidator.validateTask(
-                    compressedFile,
-                    aiQuest.taskDescription,
-                    aiQuest.features.joinToString(","),
-                    geminiKey
-                ) { result ->
-                    results.value = result.getOrNull() ?: TaskValidationClient.ValidationResult(
-                        isValid = false,
-                        reason = "Gemini validation failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
-                    )
-                    currentStep.value = EvaluationStep.COMPLETED
-                    if (results.value?.isValid == true) {
-                        onEvaluationComplete()
-                    }
-                }
-            } else { // "cloud"
-                val token = if (userRepository.userInfo.isAnonymous) {
-                    ""
-                } else {
-                    Supabase.supabase.auth.currentAccessTokenOrNull()?.toString() ?: ""
-                }
-
-                if (token.isEmpty()) {
-                    results.value = TaskValidationClient.ValidationResult(
-                        isValid = false,
-                        reason = "Authentication required. Please log in or configure a private Gemini API Key / Local AI."
-                    )
-                    currentStep.value = EvaluationStep.COMPLETED
-                    return
-                }
-
-                client.validateTask(
-                    compressedFile,
-                    aiQuest.taskDescription,
-                    aiQuest.features.joinToString(","),
-                    token
-                ) { result ->
-                    results.value = result.getOrNull() ?: TaskValidationClient.ValidationResult(
-                        isValid = false,
-                        reason = "Online validation failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
-                    )
-                    currentStep.value = EvaluationStep.COMPLETED
-                    if (results.value?.isValid == true) {
-                        onEvaluationComplete()
-                    }
+            val geminiKey = settingsSp.getString("gemini_api_key", null)
+            if (geminiKey.isNullOrBlank()) {
+                results.value = TaskValidationClient.ValidationResult(
+                    isValid = false,
+                    reason = "Private Gemini API key is missing. Please configure it in Settings or switch to Local On-Device AI."
+                )
+                currentStep.value = EvaluationStep.COMPLETED
+                return
+            }
+            val geminiValidator = GeminiValidator()
+            geminiValidator.validateTask(
+                compressedFile,
+                aiQuest.taskDescription,
+                aiQuest.features.joinToString(","),
+                geminiKey
+            ) { result ->
+                results.value = result.getOrNull() ?: TaskValidationClient.ValidationResult(
+                    isValid = false,
+                    reason = "Gemini validation failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}"
+                )
+                currentStep.value = EvaluationStep.COMPLETED
+                if (results.value?.isValid == true) {
+                    onEvaluationComplete()
                 }
             }
 
@@ -592,8 +560,9 @@ class AiSnapQuestViewVM @Inject constructor(
 
                         currentStep.value = EvaluationStep.TOKENIZING
 
+                        val promptQueries = queries.map { formatSigLipZeroShotPrompt(it) }
                         val tokenIdsList = try {
-                            tokenizeText(context, queries)
+                            tokenizeText(context, promptQueries)
                         } catch (e: Throwable) {
                             if (e is CancellationException) throw e
                             results.value = TaskValidationClient.ValidationResult(
@@ -780,12 +749,12 @@ class AiSnapQuestViewVM @Inject constructor(
         val settingsSp = context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
         val modelsSp = context.getSharedPreferences("models", Context.MODE_PRIVATE)
         val activeEngine = lastEvaluatedEngine.value.ifBlank {
-            settingsSp.getString("validation_engine", "cloud") ?: "cloud"
+            val raw = settingsSp.getString("validation_engine", "local") ?: "local"
+            if (raw == "gemini_api") "gemini_api" else "local"
         }
         val activeModelId = lastEvaluatedModelId.value ?: when (activeEngine) {
             "local" -> modelsSp.getString("selected_one_shot_model", "none") ?: "none"
-            "gemini_api" -> "gemini-api"
-            else -> "cloud-server"
+            else -> "gemini-api"
         }
         val photoExists = File(context.filesDir, AI_SNAP_PIC).exists()
         val questTitle = try {

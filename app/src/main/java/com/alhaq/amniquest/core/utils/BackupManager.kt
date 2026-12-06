@@ -1,7 +1,10 @@
 package com.alhaq.amniquest.core.utils
 
 import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
 import android.util.Log
+import java.io.FileOutputStream
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.BadPaddingException
@@ -178,6 +181,46 @@ object BackupManager {
             encrypt(plainJson, password.toCharArray())
         } else {
             plainJson
+        }
+    }
+
+    fun writeBackupToUri(context: Context, uri: Uri, payload: String): Result<Int> {
+        val bytes = payload.toByteArray(Charsets.UTF_8)
+        if (bytes.isEmpty()) {
+            return Result.failure(IllegalStateException("Generated backup payload is empty"))
+        }
+        return try {
+            val pfd = try {
+                context.contentResolver.openFileDescriptor(uri, "wt")
+            } catch (_: Exception) {
+                null
+            } ?: try {
+                context.contentResolver.openFileDescriptor(uri, "w")
+            } catch (_: Exception) {
+                null
+            }
+
+            if (pfd != null) {
+                pfd.use { descriptor ->
+                    FileOutputStream(descriptor.fileDescriptor).use { out ->
+                        out.write(bytes)
+                        out.flush()
+                        runCatching { descriptor.fileDescriptor.sync() }
+                    }
+                }
+            } else {
+                val out = context.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Unable to open output stream for selected file")
+                out.use { stream ->
+                    stream.write(bytes)
+                    stream.flush()
+                }
+            }
+            Result.success(bytes.size)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to write backup to URI: ${e.message}", e)
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+            Result.failure(e)
         }
     }
 

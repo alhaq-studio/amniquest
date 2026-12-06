@@ -1,0 +1,15 @@
+{
+  "content": "I, #{userName}, pledge to complete Visit Gym on #{selected_days} starting today until #{auto_destruct} between #{time_range}. I will verify completion locally on-device with a photo.",
+  "requirements": "Gym access or home weights",
+  "basicQuest": {
+    "title": "Visit Gym",
+    "instructions": "Take a clear photo of dumbbells, barbells, or gym machines during your workout.",
+    "integration_id": "AI_SNAP"
+  },
+  "questExtra": {
+    "AiSnap": {
+      "taskDescription": "gym weights and fitness equipment",
+      "features": []
+    }
+  }
+}

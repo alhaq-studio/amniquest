@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Fajr Prayer on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Fajr Prayer",
+    "instructions": "Perform Fajr before sunrise. Adjust the exact start/end minutes in 5-minute steps or enable daily shift for seasonal changes.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      4,
+      6
+    ],
+    "startMinuteOfDay": 240,
+    "endMinuteOfDay": 360,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Write a short morning reflection or du'a after completing Fajr.",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "a prayer mat on the floor",
+      "features": []
+    }
+  }
+}

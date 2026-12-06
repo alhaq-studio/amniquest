@@ -74,13 +74,15 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toKotlinLocalDate
 import kotlinx.datetime.toLocalDateTime
 import com.alhaq.amniquest.R
+import com.alhaq.amniquest.app.screens.components.AmniTopBar
 import com.alhaq.amniquest.backed.repositories.QuestRepository
 import com.alhaq.amniquest.backed.repositories.StatsRepository
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.data.CommonQuestInfo
 import com.alhaq.amniquest.data.StatsInfo
 import com.alhaq.amniquest.core.core.utils.daysSince
-import com.alhaq.amniquest.core.core.utils.formatHour
+import com.alhaq.amniquest.app.theme.LocalIs24HrClock
+import com.alhaq.amniquest.core.utils.managers.QuestHelper
 import com.alhaq.amniquest.core.core.utils.getStartOfWeek
 import com.alhaq.amniquest.core.core.utils.toJavaDayOfWeek
 import com.alhaq.amniquest.data.game.InventoryItem
@@ -295,7 +297,15 @@ fun BaseQuestStatsView(
         return
     }
 
-    Scaffold() { padding ->
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            AmniTopBar(
+                title = "Quest Details",
+                onBack = { navController.popBackStack() }
+            )
+        }
+    ) { padding ->
         Column(
             modifier = Modifier
                 .padding(padding)
@@ -398,7 +408,7 @@ fun QuestHeader(baseData: CommonQuestInfo, currentStreak: Int) {
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "${formatHour(baseData.time_range[0])} - ${formatHour(baseData.time_range[1])}",
+                        text = QuestHelper.formatQuestWindow(baseData, LocalIs24HrClock.current),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -688,7 +698,7 @@ fun QuestDetailsCard(baseData: CommonQuestInfo, onQuestEditorClicked: () -> Unit
             QuestInfoRow(label = "Days Active", value = baseData.selected_days.toString())
             QuestInfoRow(
                 label = "Time Range",
-                value = "${formatHour(baseData.time_range[0])} - ${formatHour(baseData.time_range[1])}"
+                value = QuestHelper.formatQuestWindow(baseData, LocalIs24HrClock.current)
             )
             QuestInfoRow(label = "Created", value = baseData.created_on)
 

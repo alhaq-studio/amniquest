@@ -17,11 +17,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.alhaq.amniquest.app.screens.components.AmniDialogSurface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -107,58 +110,50 @@ fun QuestSkipperDialog(viewModel: ViewQuestVM) {
         Dialog(
             onDismissRequest = { /* Prevent accidental closing */ },
         ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                tonalElevation = 6.dp,
-                color = Color(0xFF0D0D0D),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp)
+            AmniDialogSurface(
+                modifier = Modifier.padding(16.dp)
             ) {
                 Column(
-                    modifier = Modifier
-                        .padding(24.dp)
-                        .fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     val message = if ((progress * 100).roundToInt() != 0)
                         getAntiQuitMessage(context, progress.roundToInt())
                     else
-                        "You opened the app, stared at the button, and decided to quit? Legendary move."
+                        "Hold the button below only if you truly need to skip today's quest."
 
                     Text(
                         text = message,
                         textAlign = TextAlign.Center,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.titleMedium,
                     )
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
                         text = "Quest Skippers left: ${viewModel.getInventoryItemCount(InventoryItem.QUEST_SKIPPER)}",
-                        color = Color.Gray,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.bodySmall
                     )
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
 
                     Row(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Hold to Quit Button
                         Box(
                             modifier = Modifier
                                 .height(48.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xFF1E1E1E))
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .pointerInput(Unit) {
                                     awaitEachGesture {
-                                        val down = awaitFirstDown()
+                                        awaitFirstDown()
                                         isPressed = true
                                         VibrationHelper.vibrate(50)
 
@@ -169,35 +164,37 @@ fun QuestSkipperDialog(viewModel: ViewQuestVM) {
                                 .padding(horizontal = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            // Progress background
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(animatedProgress)
                                     .height(48.dp)
                                     .background(
-                                        Color(0xFFFF4444).copy(alpha = 0.6f),
-                                        RoundedCornerShape(16.dp)
+                                        MaterialTheme.colorScheme.error.copy(alpha = 0.65f),
+                                        RoundedCornerShape(12.dp)
                                     )
                             )
 
-                            // Text
                             Text(
                                 text = "Hold to Skip",
-                                color = Color.White,
-                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 24.dp)
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(16.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
 
-                        TextButton(
+                        IconButton(
                             onClick = {
                                 VibrationHelper.vibrate(100)
                                 viewModel.isQuestSkippedDialogVisible.value = false
                             },
                         ) {
-                            Text("X")
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }

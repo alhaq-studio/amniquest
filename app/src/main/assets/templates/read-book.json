@@ -1,0 +1,15 @@
+{
+  "content": "I, #{userName}, pledge to complete Read Physical Book on #{selected_days} starting today until #{auto_destruct} between #{time_range}. I will verify completion locally on-device with a photo.",
+  "requirements": "A physical book",
+  "basicQuest": {
+    "title": "Read Physical Book",
+    "instructions": "Open your physical book and take a clear, well-lit photo showing the open printed pages.",
+    "integration_id": "AI_SNAP"
+  },
+  "questExtra": {
+    "AiSnap": {
+      "taskDescription": "an open book with printed pages",
+      "features": []
+    }
+  }
+}

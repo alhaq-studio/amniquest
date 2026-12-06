@@ -93,6 +93,7 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import com.alhaq.amniquest.app.theme.LocalIs24HrClock
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -436,7 +437,7 @@ fun AppUsageBreakdownScreen(
                         )
                         MetricBreakdownCard(
                             title = "Peak Hour",
-                            value = if (peakHourValue > 0L) formatHourLabel(peakHourIndex) else "-",
+                            value = if (peakHourValue > 0L) formatHourLabel(peakHourIndex, LocalIs24HrClock.current) else "-",
                             subtitle = if (peakHourValue > 0L) "${formatTime(peakHourValue)} active" else "No peak recorded",
                             modifier = Modifier.weight(1f)
                         )
@@ -481,10 +482,11 @@ fun AppUsageBreakdownScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
 
+                        val is24Hr = LocalIs24HrClock.current
                         if (sessions.isNotEmpty()) {
                             // Tier 1: Real recorded app usage sessions
-                            val timeFormatter = remember {
-                                DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault())
+                            val timeFormatter = remember(is24Hr) {
+                                DateTimeFormatter.ofPattern(if (is24Hr) "HH:mm" else "hh:mm a", Locale.getDefault())
                             }
                             sessions.take(25).forEachIndexed { idx, session ->
                                 val startZdt = Instant.ofEpochMilli(session.startTimeMillis)
@@ -550,8 +552,8 @@ fun AppUsageBreakdownScreen(
                             }
                         } else if (stat.startTimes.isNotEmpty()) {
                             // Tier 2: Fallback to recorded launch timestamps
-                            val timeFormatter = remember {
-                                DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault())
+                            val timeFormatter = remember(is24Hr) {
+                                DateTimeFormatter.ofPattern(if (is24Hr) "HH:mm" else "hh:mm a", Locale.getDefault())
                             }
                             stat.startTimes.sortedDescending().take(25).forEachIndexed { idx, startTime ->
                                 Row(
@@ -646,12 +648,13 @@ private fun UsageLineChartCard(
     val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
 
-    val points: List<Pair<String, Float>> = remember(chartMode, hourlyUsage, sevenDayUsage) {
+    val is24Hr = LocalIs24HrClock.current
+    val points: List<Pair<String, Float>> = remember(chartMode, hourlyUsage, sevenDayUsage, is24Hr) {
         when (chartMode) {
             BreakdownChartMode.HOURLY_24H -> {
                 hourlyUsage.mapIndexed { hour, millis ->
                     val mins = millis / 60_000f
-                    formatHourShort(hour) to mins
+                    formatHourShort(hour, is24Hr) to mins
                 }
             }
             BreakdownChartMode.DAILY_7_DAYS -> {
@@ -998,7 +1001,10 @@ private fun formatMinutesValue(minutes: Float): String {
     }
 }
 
-private fun formatHourLabel(hour: Int): String {
+private fun formatHourLabel(hour: Int, is24Hr: Boolean = false): String {
+    if (is24Hr) {
+        return String.format(Locale.US, "%02d:00", hour)
+    }
     val amPm = if (hour < 12) "AM" else "PM"
     val h = when {
         hour == 0 -> 12
@@ -1008,7 +1014,10 @@ private fun formatHourLabel(hour: Int): String {
     return "$h:00 $amPm"
 }
 
-private fun formatHourShort(hour: Int): String {
+private fun formatHourShort(hour: Int, is24Hr: Boolean = false): String {
+    if (is24Hr) {
+        return String.format(Locale.US, "%02d", hour)
+    }
     val amPm = if (hour < 12) "a" else "p"
     val h = when {
         hour == 0 -> 12

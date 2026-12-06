@@ -1,108 +1,302 @@
 package com.alhaq.amniquest.app.screens.quest.setup
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.alhaq.amniquest.app.screens.quest.setup.components.AutoDestruct
 import com.alhaq.amniquest.app.screens.quest.setup.components.SelectDaysOfWeek
 import com.alhaq.amniquest.app.screens.quest.setup.components.SetTimeRange
-import com.alhaq.amniquest.data.QuestInfoState
-import com.alhaq.amniquest.core.core.utils.formatHour
+import com.alhaq.amniquest.app.screens.quest.setup.deep_focus.SelectAppsDialog
+import com.alhaq.amniquest.app.theme.LocalIs24HrClock
 import com.alhaq.amniquest.core.core.utils.getCurrentDate
 import com.alhaq.amniquest.core.core.utils.getCurrentDay
+import com.alhaq.amniquest.core.core.utils.managers.QuestBlockScope
+import com.alhaq.amniquest.core.core.utils.readableMinuteRange
+import com.alhaq.amniquest.data.QuestInfoState
+import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CommonSetBaseQuest(createdOnDate:String,questInfoState: QuestInfoState, isTimeRangeSupported: Boolean = true, onAdvancedMdEditor:()->Unit = {}) {
+fun CommonSetBaseQuest(
+    createdOnDate: String,
+    questInfoState: QuestInfoState,
+    isTimeRangeSupported: Boolean = true,
+    onAdvancedMdEditor: () -> Unit = {}
+) {
+    val is24Hr = LocalIs24HrClock.current
+    var showCustomAppsDialog by remember { mutableStateOf(false) }
+
+    if (showCustomAppsDialog) {
+        val selectedApps = remember(questInfoState.customBlockedPackages) {
+            mutableStateListOf<String>().apply { addAll(questInfoState.customBlockedPackages) }
+        }
+        SelectAppsDialog(
+            selectedApps = selectedApps,
+            onDismiss = { showCustomAppsDialog = false },
+            onConfirm = {
+                questInfoState.customBlockedPackages = selectedApps.toSet()
+                showCustomAppsDialog = false
+            }
+        )
+    }
 
     OutlinedTextField(
         value = questInfoState.title,
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-        onValueChange = {
-            questInfoState.title = it
-                        },
+        onValueChange = { questInfoState.title = it },
         label = { Text("Quest Title") },
         modifier = Modifier.fillMaxWidth(),
     )
 
-
-    if(questInfoState.selectedDays.contains(getCurrentDay()) && createdOnDate != getCurrentDate()){
-        Text("Fake a quest if you want. It'll sit in your history, reminding you you're a fraud. Real ones can ignore this, you’ve got nothing to hide.")
+    if (questInfoState.selectedDays.contains(getCurrentDay()) && createdOnDate != getCurrentDate()) {
+        Text("Fake a quest if you want. It'll sit in your history, reminding you you're a fraud. Real ones can ignore this, you've got nothing to hide.")
     }
     SelectDaysOfWeek(questInfoState)
-
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
             value = questInfoState.instructions,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-            onValueChange = { questInfoState.instructions = it }, // Direct update
+            onValueChange = { questInfoState.instructions = it },
             label = { Text("Instructions") },
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
                 .height(200.dp)
         )
         Spacer(Modifier.size(8.dp))
         IconButton(
             modifier = Modifier.size(30.dp),
-            onClick = {
-                onAdvancedMdEditor()
-        }) {
+            onClick = { onAdvancedMdEditor() }
+        ) {
             Icon(
                 imageVector = Icons.Default.Edit,
                 contentDescription = "Markdown Editor"
             )
         }
         Spacer(Modifier.size(4.dp))
-
     }
 
     AutoDestruct(questInfoState)
 
-    if(isTimeRangeSupported){
+    if (isTimeRangeSupported) {
         SetTimeRange(questInfoState)
     }
 
+    val windowLabel = readableMinuteRange(
+        questInfoState.effectiveStartMinute(),
+        questInfoState.effectiveEndMinute(),
+        is24Hr
+    )
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clickable {
-                questInfoState.isHardLock = !questInfoState.isHardLock
-            }
+    // Axis B: Composable Locking / Blocking Enforcement Card
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Text(
-            text = "Turn on HardLock? distracting apps stay locked for the full time " +
-                    "(${formatHour(questInfoState.initialTimeRange[0])} to " +
-                    "${formatHour(questInfoState.initialTimeRange[1])}) until this quest is complete. " +
-                    "Coins won’t unlock apps during this time.",
-            modifier = Modifier.weight(1f) // Allow wrapping inside row
-        )
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Locking & Blocking Enforcement",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
 
-        Spacer(Modifier.width(8.dp))
-
-        Switch(
-            checked = questInfoState.isHardLock,
-            onCheckedChange = {
-                questInfoState.isHardLock = it
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { questInfoState.isHardLock = !questInfoState.isHardLock }
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Hard-Lock During Window",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Locks apps strictly during ($windowLabel) until completed. Coins will not bypass Hard-Lock.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = questInfoState.isHardLock,
+                    onCheckedChange = { questInfoState.isHardLock = it }
+                )
             }
-        )
-    }
 
+            if (questInfoState.isHardLock) {
+                Text(
+                    text = "Blocking Scope",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                val currentScope = QuestBlockScope.fromString(questInfoState.blockScope)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = currentScope == QuestBlockScope.DISTRACTIONS_ONLY,
+                        onClick = { questInfoState.blockScope = QuestBlockScope.DISTRACTIONS_ONLY.name },
+                        label = { Text("Distractions Only") }
+                    )
+                    FilterChip(
+                        selected = currentScope == QuestBlockScope.CUSTOM_LIST,
+                        onClick = { questInfoState.blockScope = QuestBlockScope.CUSTOM_LIST.name },
+                        label = { Text("Custom Apps") }
+                    )
+                    FilterChip(
+                        selected = currentScope == QuestBlockScope.ALL_NON_ESSENTIAL,
+                        onClick = { questInfoState.blockScope = QuestBlockScope.ALL_NON_ESSENTIAL.name },
+                        label = { Text("All Non-Essential") }
+                    )
+                }
+
+                if (currentScope == QuestBlockScope.CUSTOM_LIST) {
+                    OutlinedButton(
+                        onClick = { showCustomAppsDialog = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Select Apps to Block (${questInfoState.customBlockedPackages.size} selected)")
+                    }
+                }
+
+                Text(
+                    text = "Safety Guarantee: System apps, Phone, Messages, Emergency, Settings, Keyboards, Clock, Contacts, and Camera are never blocked.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // Optional Composable Focus Lock Duration with Increment/Decrement
+            val focusEnabled = questInfoState.focusDurationMinutes > 0
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (focusEnabled) {
+                            questInfoState.focusDurationMinutes = 0
+                            questInfoState.focusDailyDeltaMinutes = 0
+                            questInfoState.focusTargetMinutes = 0
+                        } else {
+                            questInfoState.focusDurationMinutes = 15
+                        }
+                    }
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Timed Focus Lock (Optional)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (focusEnabled) {
+                            "Initial ${questInfoState.focusDurationMinutes} min" +
+                                if (questInfoState.focusDailyDeltaMinutes != 0) {
+                                    val sign = if (questInfoState.focusDailyDeltaMinutes > 0) "+" else ""
+                                    " ($sign${questInfoState.focusDailyDeltaMinutes} min/day)"
+                                } else ""
+                        } else {
+                            "Attach a timed Deep Focus countdown with daily increment or decrement"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = focusEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled) {
+                            questInfoState.focusDurationMinutes = 15
+                        } else {
+                            questInfoState.focusDurationMinutes = 0
+                            questInfoState.focusDailyDeltaMinutes = 0
+                            questInfoState.focusTargetMinutes = 0
+                        }
+                    }
+                )
+            }
+
+            if (focusEnabled) {
+                Text(
+                    text = "Focus Duration: ${questInfoState.focusDurationMinutes} min",
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Slider(
+                    value = questInfoState.focusDurationMinutes.toFloat().coerceIn(5f, 120f),
+                    onValueChange = { questInfoState.focusDurationMinutes = ((it / 5f).roundToInt() * 5).coerceAtLeast(5) },
+                    valueRange = 5f..120f,
+                    steps = 22
+                )
+
+                val sign = if (questInfoState.focusDailyDeltaMinutes > 0) "+" else ""
+                Text(
+                    text = "Daily Progression: $sign${questInfoState.focusDailyDeltaMinutes} min/day",
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Slider(
+                    value = questInfoState.focusDailyDeltaMinutes.toFloat().coerceIn(-15f, 15f),
+                    onValueChange = { questInfoState.focusDailyDeltaMinutes = it.roundToInt() },
+                    valueRange = -15f..15f,
+                    steps = 29
+                )
+
+                if (questInfoState.focusDailyDeltaMinutes != 0) {
+                    val targetVal = if (questInfoState.focusTargetMinutes > 0) questInfoState.focusTargetMinutes else questInfoState.focusDurationMinutes
+                    Text(
+                        text = "Target Duration Cap: $targetVal min",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Slider(
+                        value = targetVal.toFloat().coerceIn(5f, 180f),
+                        onValueChange = { questInfoState.focusTargetMinutes = ((it / 5f).roundToInt() * 5).coerceAtLeast(5) },
+                        valueRange = 5f..180f,
+                        steps = 34
+                    )
+                }
+            }
+        }
+    }
 }

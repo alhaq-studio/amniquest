@@ -63,6 +63,13 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import com.alhaq.amniquest.R
 import com.alhaq.amniquest.ThemePreview
 import com.alhaq.amniquest.app.navigation.RootRoute
+import com.alhaq.amniquest.app.screens.components.AmniBadge
+import com.alhaq.amniquest.app.screens.components.AmniDialogSurface
+import com.alhaq.amniquest.app.screens.components.AmniFilterChip
+import com.alhaq.amniquest.app.screens.components.AmniPrimaryButton
+import com.alhaq.amniquest.app.screens.components.AmniSecondaryButton
+import com.alhaq.amniquest.app.screens.components.AmniSectionCard
+import com.alhaq.amniquest.app.screens.components.AmniTopBar
 import com.alhaq.amniquest.app.theme.customThemes.BaseTheme
 import com.alhaq.amniquest.homeWidgets
 import com.alhaq.amniquest.themes
@@ -167,7 +174,13 @@ fun CustomizeScreen(
         }
     }
     Scaffold(
-        containerColor = Color.Black,
+        topBar = {
+            AmniTopBar(
+                title = "Customize",
+                onBack = { navController.navigateUp() }
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState)
         },
@@ -256,34 +269,23 @@ fun CustomizeScreen(
                 title = item.name,
                 description = item.description,
                 center = {
-                    OutlinedButton(
+                    AmniSecondaryButton(
+                        text = "Preview",
                         onClick = {
                             val intent = Intent(context, ThemePreview::class.java)
                             intent.putExtra("themeId", item.name)
                             context.startActivity(intent)
-                        },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = Color.White
-                        ),
-                        border = BorderStroke(1.dp, Color.Gray)
-                    ) {
-                        Text("Preview")
-                    }
-                    if(item.docLink!=null) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        OutlinedButton(
+                        }
+                    )
+                    if (item.docLink != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AmniSecondaryButton(
+                            text = "Read Perks",
                             onClick = {
                                 navController.navigate("${RootRoute.DocViewer.route}${item.docLink!!.toHex()}")
-                            },
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = Color.White
-                            ),
-                            border = BorderStroke(1.dp, Color.Gray)
-                        ) {
-                            Text("Read Perks")
-                        }
+                            }
+                        )
                     }
-
                 },
             )
         }
@@ -334,14 +336,10 @@ fun CustomizeScreen(
                         }
                         if (bgName == CUSTOM_WALLPAPER_NAME) {
                             Spacer(modifier = Modifier.height(10.dp))
-                            Button(
-                                onClick = { photoPickerLauncher.launch("image/*") },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary
-                                )
-                            ) {
-                                Text("Choose Photo from Gallery")
-                            }
+                            AmniPrimaryButton(
+                                text = "Choose Photo from Gallery",
+                                onClick = { photoPickerLauncher.launch("image/*") }
+                            )
                         }
                     }
                 },
@@ -361,14 +359,14 @@ private fun CategorySelector(
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 16.dp),
+            .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = 16.dp)
     ) {
         items(categories) { category ->
-            CategoryItem(
-                category = category,
-                isSelected = category == selectedCategory,
+            AmniFilterChip(
+                label = category.simpleName,
+                selected = category == selectedCategory,
                 onClick = { onCategorySelected(category) }
             )
         }
@@ -376,189 +374,131 @@ private fun CategorySelector(
 }
 
 @Composable
-private fun CategoryItem(
-    category: CustomizeCategory,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    val backgroundColor = if (isSelected) Color.White else Color.Black
-    val contentColor = if (isSelected) Color.Black else Color.White
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = backgroundColor,
-        onClick = onClick,
-        modifier = Modifier.height(40.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-
-            Text(
-                text = category.simpleName,
-                color = contentColor,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 14.sp
-            )
-        }
-    }
-}
-
-
-@Composable
 private fun ItemCard(
-    name:String,
-    icon:Int,
+    name: String,
+    icon: Int,
     description: String,
     isItemEquipped: Boolean,
     onClick: () -> Unit,
 ) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF191919)
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
+    AmniSectionCard(
+        onClick = onClick,
+        borderColor = if (isItemEquipped) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Item preview/icon
             Box(
                 modifier = Modifier
-                    .size(60.dp)
+                    .size(56.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF2A2A2A)),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
                     painter = painterResource(icon),
-                    contentDescription = name
+                    contentDescription = name,
+                    modifier = Modifier.size(34.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
-            // Item details
             Column(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = name,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-
-                Text(
-                    text = description,
-                    fontSize = 14.sp,
-                    color = Color.Gray,
-                    maxLines = 2,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (isItemEquipped) {
+                if (description.isNotBlank()) {
                     Text(
-                        text = "In Use",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp)
                     )
                 }
+            }
+
+            if (isItemEquipped) {
+                Spacer(modifier = Modifier.width(8.dp))
+                AmniBadge(
+                    text = "Active",
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
             }
         }
     }
 }
+
 @Composable
 private fun EquipThemeDialog(
     title: String,
     description: String,
     onDismiss: () -> Unit,
     onEquip: () -> Unit,
-    center: @Composable ()-> Unit,
+    center: @Composable () -> Unit,
     equippedItem: String
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = Color(0xFF1A1A1A)
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
+        AmniDialogSurface(modifier = Modifier.padding(8.dp)) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
                     text = title,
-                    fontSize = 20.sp,
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 center.invoke()
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                Text(
-                    text = description,
-                    fontSize = 16.sp,
-                    color = Color.LightGray,
-                    textAlign = TextAlign.Center
-                )
+                if (description.isNotBlank()) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(20.dp))
+                }
 
-                Spacer(modifier = Modifier.height(24.dp))
-
-                // Buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    OutlinedButton(
+                    AmniSecondaryButton(
+                        text = "Cancel",
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = Color.White
-                        ),
-                        border = BorderStroke(1.dp, Color.Gray)
-                    ) {
-                        Text("Cancel")
-                    }
-
-                    Button(
-                        onClick = { onEquip()
-                            onDismiss()},
+                        modifier = Modifier.weight(1f)
+                    )
+                    AmniPrimaryButton(
+                        text = if (equippedItem == title) "Active" else "Equip",
                         enabled = equippedItem != title,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFE091FF),
-                            contentColor = Color.Black,
-                            disabledContainerColor = Color(0xFF4A4A4A),
-                            disabledContentColor = Color.Gray
-                        )
-                    ) {
-                        Text("Equip")
-                    }
+                        onClick = {
+                            onEquip()
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -569,58 +509,52 @@ private fun EquipThemeDialog(
 private fun BuyFromStoreBtn(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    text:String,
-    description : String
+    text: String,
+    description: String
 ) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF191919)
-        ),
-        modifier = Modifier
-            .fillMaxWidth(),
-        onClick = onClick
+    AmniSectionCard(
+        modifier = modifier,
+        onClick = onClick,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(60.dp)
+                    .size(56.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF2A2A2A)),
+                    .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
-                    tint = Color.White,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     contentDescription = text,
                     modifier = Modifier.size(24.dp)
                 )
-
             }
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
             Column(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = text,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
 
                 Text(
                     text = description,
-                    fontSize = 14.sp,
-                    color = Color.Gray,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
             }
         }

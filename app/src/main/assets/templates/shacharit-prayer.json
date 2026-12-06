@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Shacharit (Morning Prayer) on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "Siddur (optional)",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Shacharit (Morning Prayer)",
+    "instructions": "Recite Shacharit during your morning prayer window.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      6,
+      10
+    ],
+    "startMinuteOfDay": 360,
+    "endMinuteOfDay": 600,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Write a brief morning intention or kavanah after Shacharit.",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "an open book with printed pages",
+      "features": []
+    }
+  }
+}

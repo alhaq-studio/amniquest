@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import com.alhaq.amniquest.app.screens.components.TopBarActions
+import com.alhaq.amniquest.app.screens.quest.view.components.ComposableFocusLockBanner
 import com.alhaq.amniquest.app.screens.quest.view.components.MdPad
 import com.alhaq.amniquest.app.screens.quest.view.dialogs.QuestSkipperDialog
 import com.alhaq.amniquest.app.theme.LocalCustomTheme
@@ -41,7 +42,8 @@ import com.alhaq.amniquest.backed.repositories.QuestRepository
 import com.alhaq.amniquest.backed.repositories.StatsRepository
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.core.core.utils.VibrationHelper
-import com.alhaq.amniquest.core.core.utils.formatHour
+import com.alhaq.amniquest.app.theme.LocalIs24HrClock
+import com.alhaq.amniquest.core.utils.managers.QuestHelper
 import com.alhaq.amniquest.data.game.InventoryItem
 import com.alhaq.amniquest.data.xpToRewardForQuest
 import javax.inject.Inject
@@ -74,10 +76,13 @@ fun SwiftMarkQuestView(
     }
     Scaffold(
         Modifier.safeDrawingPadding(),
-        containerColor = LocalCustomTheme.current.getRootColorScheme().surface,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {},
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 actions = {
                     TopBarActions(coins, 0, isCoinsVisible = true)
                 }
@@ -158,12 +163,13 @@ fun SwiftMarkQuestView(
             }
 
             Text(
-                text = "Time: ${formatHour(commonQuestInfo.time_range[0])} to ${
-                    formatHour(
-                        commonQuestInfo.time_range[1]
-                    )
-                }",
+                text = "Time: ${QuestHelper.formatQuestWindow(commonQuestInfo, LocalIs24HrClock.current)}",
                 style = MaterialTheme.typography.bodyLarge
+            )
+
+            ComposableFocusLockBanner(
+                commonQuestInfo = commonQuestInfo,
+                isQuestComplete = isQuestComplete
             )
 
             MdPad(commonQuestInfo)

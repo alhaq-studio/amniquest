@@ -104,16 +104,11 @@ class AiSnapQuestViewVMTest {
     }
 
     @Test
-    fun loadModel_cloudAndGeminiEngines_returnTrueAndUpdateEngineMetadata() = runBlocking {
+    fun loadModel_geminiEngine_returnsTrueAndUpdatesEngineMetadata() = runBlocking {
         val settingsSp = app.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
-        settingsSp.edit().putString("validation_engine", "cloud").commit()
+        settingsSp.edit().putString("validation_engine", "gemini_api").commit()
 
         val vm = createVm()
-        assertTrue(vm.loadModel(forEvaluation = true))
-        assertEquals("cloud", vm.lastEvaluatedEngine.value)
-        assertEquals("cloud-server", vm.lastEvaluatedModelId.value)
-
-        settingsSp.edit().putString("validation_engine", "gemini_api").commit()
         assertTrue(vm.loadModel(forEvaluation = true))
         assertEquals("gemini_api", vm.lastEvaluatedEngine.value)
         assertEquals("gemini-api", vm.lastEvaluatedModelId.value)
@@ -216,8 +211,8 @@ class AiSnapQuestViewVMTest {
         )
         vm.setAiSnap()
 
-        // 1. Missing photo
-        settingsSp.edit().putString("validation_engine", "cloud").commit()
+        // 1. Missing photo on gemini_api
+        settingsSp.edit().putString("validation_engine", "gemini_api").commit()
         vm.resetResults()
         vm.evaluateQuest {}
         withTimeout(5_000) {
@@ -239,21 +234,7 @@ class AiSnapQuestViewVMTest {
         }
         assertEquals(false, vm.results.value?.isValid)
         assertEquals(
-            "Private Gemini API key is missing. Please configure it in your Profile settings.",
-            vm.results.value?.reason
-        )
-
-        // 3. Photo present, cloud engine with anonymous user (empty token)
-        settingsSp.edit().putString("validation_engine", "cloud").commit()
-        userRepo.userInfo.isAnonymous = true
-        vm.resetResults()
-        vm.evaluateQuest {}
-        withTimeout(5_000) {
-            vm.currentStep.first { it == EvaluationStep.COMPLETED }
-        }
-        assertEquals(false, vm.results.value?.isValid)
-        assertEquals(
-            "Authentication required. Please log in or configure a private Gemini API Key / Local AI.",
+            "Private Gemini API key is missing. Please configure it in Settings or switch to Local On-Device AI.",
             vm.results.value?.reason
         )
     }

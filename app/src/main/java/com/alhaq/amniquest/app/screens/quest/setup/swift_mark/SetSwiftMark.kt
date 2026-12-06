@@ -42,6 +42,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
 import com.alhaq.amniquest.R
 import com.alhaq.amniquest.app.navigation.RootRoute
+import com.alhaq.amniquest.app.screens.components.AmniPrimaryButton
+import com.alhaq.amniquest.app.screens.components.AmniTopBar
 import com.alhaq.amniquest.app.screens.etc.MarkdownComposer
 import com.alhaq.amniquest.app.screens.etc.MdComponent
 import com.alhaq.amniquest.app.screens.etc.parseMarkdown
@@ -113,27 +115,23 @@ fun SetSwiftMark(editQuestId:String? = null,navController: NavHostController, vi
     }
     Scaffold(
         modifier = Modifier.safeDrawingPadding(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp),
-                        text = "Swift Quest",
-                        style = MaterialTheme.typography.headlineLarge,
-                    )
-                },
+            AmniTopBar(
+                title = if (editQuestId == null) "Swift Quest" else "Edit Swift Quest",
+                onBack = { navController.popBackStack() },
                 actions = {
-                    Icon(
-                        painter = painterResource(R.drawable.outline_help_24),
-                        contentDescription = "Help",
-                        modifier = Modifier
-                            .clickable {
-                                navController.navigate("${RootRoute.IntegrationDocs.route}${IntegrationId.SWIFT_MARK.name}")
-                            }
-                            .size(30.dp)
-                    )
+                    androidx.compose.material3.IconButton(
+                        onClick = {
+                            navController.navigate("${RootRoute.IntegrationDocs.route}${IntegrationId.SWIFT_MARK.name}")
+                        }
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.outline_help_24),
+                            contentDescription = "Help",
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             )
         }
@@ -146,33 +144,23 @@ fun SetSwiftMark(editQuestId:String? = null,navController: NavHostController, vi
                     .fillMaxSize()
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-                ) {
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
 
-                CommonSetBaseQuest(viewModel.userCreatedOn,questInfoState, onAdvancedMdEditor = {
+                CommonSetBaseQuest(viewModel.userCreatedOn, questInfoState, onAdvancedMdEditor = {
                     parsedMarkdown.value = parseMarkdown(questInfoState.instructions)
                     isMdEditorVisible = true
                 })
-                Button(
+                AmniPrimaryButton(
+                    text = if (editQuestId == null) "Create Quest" else "Save Changes",
+                    icon = Icons.Default.Done,
                     enabled = questInfoState.selectedDays.isNotEmpty(),
                     onClick = {
                         viewModel.isReviewDialogVisible.value = true
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Done,
-                            contentDescription = "Done"
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (editQuestId == null) "Create Quest" else "Save Changes",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
-                Spacer(Modifier.size(100.dp))
+                )
+                Spacer(Modifier.size(64.dp))
             }
         }
     }

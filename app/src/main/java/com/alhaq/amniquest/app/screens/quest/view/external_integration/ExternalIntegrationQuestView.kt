@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -46,7 +48,8 @@ import com.alhaq.amniquest.backed.repositories.StatsRepository
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.data.CommonQuestInfo
 import com.alhaq.amniquest.core.core.utils.VibrationHelper
-import com.alhaq.amniquest.core.core.utils.formatHour
+import com.alhaq.amniquest.app.theme.LocalIs24HrClock
+import com.alhaq.amniquest.core.utils.managers.QuestHelper
 import com.alhaq.amniquest.data.R
 import com.alhaq.amniquest.data.game.InventoryItem
 import com.alhaq.amniquest.data.json
@@ -95,7 +98,7 @@ fun ExternalIntegrationQuestView(
     }
     Scaffold(
         Modifier.safeDrawingPadding(),
-        containerColor = LocalCustomTheme.current.getRootColorScheme().surface,
+        containerColor = MaterialTheme.colorScheme.background,
 
 
         floatingActionButton = {
@@ -118,65 +121,73 @@ fun ExternalIntegrationQuestView(
             }
         }) { innerPadding ->
 
-        Box(Modifier.fillMaxSize().zIndex(-1f)) {
-            ExtIntWebview(commonQuestInfo, viewModel)
-        }
         QuestSkipperDialog(viewModel)
-        if (!isFullScreen) {
-            Column(
-                modifier = Modifier.padding(innerPadding)
-                    .padding(8.dp)
-                    .verticalScroll(scrollState)
-            ) {
-                TopBarActions(coins, 0, isCoinsVisible = true)
 
-                Text(
-                    text = commonQuestInfo.title,
-                    style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                    textDecoration = if (hideStartQuestBtn) TextDecoration.LineThrough else TextDecoration.None
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            if (!isFullScreen) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    TopBarActions(coins, 0, isCoinsVisible = true)
+
                     Text(
-                        text = (if (!isQuestComplete) "Reward" else "Next Reward") + ": ${commonQuestInfo.reward} coins + ${
-                            xpToRewardForQuest(
-                                viewModel.level
-                            )
-                        } xp",
-                        style = MaterialTheme.typography.bodyLarge
+                        text = commonQuestInfo.title,
+                        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                        textDecoration = if (hideStartQuestBtn) TextDecoration.LineThrough else TextDecoration.None
                     )
-                    if (!isQuestComplete && viewModel.isBoosterActive(InventoryItem.XP_BOOSTER)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = " + ",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Black,
-                            color = smoothYellow
-                        )
-                        Image(
-                            painter = painterResource(InventoryItem.XP_BOOSTER.icon),
-                            contentDescription = InventoryItem.XP_BOOSTER.simpleName,
-                            Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = " ${
+                            text = (if (!isQuestComplete) "Reward" else "Next Reward") + ": ${commonQuestInfo.reward} coins + ${
                                 xpToRewardForQuest(
                                     viewModel.level
                                 )
                             } xp",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Black,
-                            color = smoothYellow
+                            style = MaterialTheme.typography.bodyLarge
                         )
+                        if (!isQuestComplete && viewModel.isBoosterActive(InventoryItem.XP_BOOSTER)) {
+                            Text(
+                                text = " + ",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Black,
+                                color = smoothYellow
+                            )
+                            Image(
+                                painter = painterResource(InventoryItem.XP_BOOSTER.icon),
+                                contentDescription = InventoryItem.XP_BOOSTER.simpleName,
+                                Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = " ${
+                                    xpToRewardForQuest(
+                                        viewModel.level
+                                    )
+                                } xp",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Black,
+                                color = smoothYellow
+                            )
+                        }
                     }
-                }
 
-                Text(
-                    text = "Time: ${formatHour(commonQuestInfo.time_range[0])} to ${
-                        formatHour(
-                            commonQuestInfo.time_range[1]
-                        )
-                    }",
-                    style = MaterialTheme.typography.bodyLarge
-                )
+                    Text(
+                        text = "Time: ${QuestHelper.formatQuestWindow(commonQuestInfo, LocalIs24HrClock.current)}",
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                ExtIntWebview(commonQuestInfo, viewModel)
             }
         }
     }

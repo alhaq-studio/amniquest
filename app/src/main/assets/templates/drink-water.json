@@ -1,0 +1,15 @@
+{
+  "content": "I, #{userName}, pledge to complete Drink Water on #{selected_days} starting today until #{auto_destruct} between #{time_range}. I will verify completion locally on-device with a photo.",
+  "requirements": "A clear glass of water",
+  "basicQuest": {
+    "title": "Drink Water",
+    "instructions": "Fill a clear glass with water and take a close-up photo before drinking it.",
+    "integration_id": "AI_SNAP"
+  },
+  "questExtra": {
+    "AiSnap": {
+      "taskDescription": "a glass of water",
+      "features": []
+    }
+  }
+}

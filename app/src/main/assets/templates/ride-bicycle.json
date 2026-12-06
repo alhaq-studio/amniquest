@@ -1,0 +1,15 @@
+{
+  "content": "I, #{userName}, pledge to complete Ride Bicycle on #{selected_days} starting today until #{auto_destruct} between #{time_range}. I will verify completion locally on-device with a photo.",
+  "requirements": "Bicycle",
+  "basicQuest": {
+    "title": "Ride Bicycle",
+    "instructions": "Take a clear photo showing your bicycle outdoors before or after your ride.",
+    "integration_id": "AI_SNAP"
+  },
+  "questExtra": {
+    "AiSnap": {
+      "taskDescription": "a bicycle outdoors",
+      "features": []
+    }
+  }
+}

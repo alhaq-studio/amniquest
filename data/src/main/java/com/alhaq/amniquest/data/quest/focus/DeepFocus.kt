@@ -19,11 +19,13 @@ data class DeepFocus(
     var nextFocusDurationInMillis : Long = 0L
 ){
     fun incrementTime() {
-        if (nextFocusDurationInMillis < focusTimeConfig.finalTimeInMs) {
-            nextFocusDurationInMillis = minOf(
-                nextFocusDurationInMillis + focusTimeConfig.incrementTimeInMs,
-                focusTimeConfig.finalTimeInMs
-            )
+        val delta = focusTimeConfig.incrementTimeInMs
+        val target = focusTimeConfig.finalTimeInMs
+        if (delta > 0L && nextFocusDurationInMillis < target) {
+            nextFocusDurationInMillis = minOf(nextFocusDurationInMillis + delta, target)
+        } else if (delta < 0L && nextFocusDurationInMillis > target) {
+            val floorMs = maxOf(60_000L, target)
+            nextFocusDurationInMillis = maxOf(nextFocusDurationInMillis + delta, floorMs)
         }
     }
 }

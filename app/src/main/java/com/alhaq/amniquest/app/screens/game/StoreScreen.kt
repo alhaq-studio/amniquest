@@ -69,6 +69,13 @@ import com.alhaq.amniquest.HOME_WIDGET_PRICE
 import com.alhaq.amniquest.R
 import com.alhaq.amniquest.ThemePreview
 import com.alhaq.amniquest.app.navigation.RootRoute
+import com.alhaq.amniquest.app.screens.components.AmniBadge
+import com.alhaq.amniquest.app.screens.components.AmniDialogSurface
+import com.alhaq.amniquest.app.screens.components.AmniFilterChip
+import com.alhaq.amniquest.app.screens.components.AmniPrimaryButton
+import com.alhaq.amniquest.app.screens.components.AmniSecondaryButton
+import com.alhaq.amniquest.app.screens.components.AmniSectionCard
+import com.alhaq.amniquest.app.screens.components.AmniTopBar
 import com.alhaq.amniquest.app.screens.components.TopBarActions
 import com.alhaq.amniquest.app.theme.customThemes.BaseTheme
 import com.alhaq.amniquest.homeWidgets
@@ -226,32 +233,15 @@ fun StoreScreen(
     }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        "Store",
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = { navController.navigateUp() }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = Color.White
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Black,
-                    titleContentColor = Color.White
-                ),
+            AmniTopBar(
+                title = "Store",
+                onBack = { navController.navigateUp() },
                 actions = {
-                    TopBarActions(coins,0,true,false)
-                },
+                    TopBarActions(coins, 0, true, false)
+                }
             )
         },
-        containerColor = Color.Black,
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState)
         },
@@ -272,124 +262,95 @@ fun StoreScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    Card(
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = Color(0xFF181A20)
-                        ),
-                        border = BorderStroke(1.dp, Color(0xFF2E3340)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Text(
-                                text = "Open Source & Privacy First",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "100% offline and zero data tracking. Your purchases directly fund active open-source development and handmade art creations.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.LightGray,
-                                lineHeight = 16.sp
-                            )
-                        }
+                    AmniSectionCard {
+                        Text(
+                            text = "Open Source & Privacy First",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "100% offline and zero data tracking. Your purchases directly fund active open-source development and handmade art creations.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 18.sp
+                        )
                     }
                 }
 
                 item {
-                    Card(
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isSupporter) Color(0xFF14241B) else Color(0xFF181A20)
-                        ),
-                        border = BorderStroke(1.dp, if (isSupporter) Color(0xFFC59B4E) else Color(0xFF2E3340)),
-                        modifier = Modifier.fillMaxWidth()
+                    AmniSectionCard(
+                        containerColor = if (isSupporter) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.surfaceContainer,
+                        borderColor = if (isSupporter) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isSupporter) "Patron Status: Active" else "AmniQuest Supporter Pass",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSupporter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                            if (isSupporter) {
+                                AmniBadge(
+                                    text = supporterTier ?: "PATRON",
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (isSupporter)
+                                "Thank you for supporting open-source development! All present and future artisan art drops and pixel themes are unlocked."
+                            else
+                                "Unlock monthly creator art drops, pixel theme palettes, and directly support independent privacy-first development.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 18.sp
+                        )
+                        if (!isSupporter) {
+                            Spacer(modifier = Modifier.height(4.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = if (isSupporter) "Patron Status: Active" else "AmniQuest Supporter Pass",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSupporter) Color(0xFFC59B4E) else Color.White
+                                AmniPrimaryButton(
+                                    text = "Monthly ($4.99)",
+                                    onClick = {
+                                        (context as? Activity)?.let { act ->
+                                            viewModel.purchaseSupporter(act, "amniquest_monthly_supporter") { _, msg ->
+                                                if (msg != null) {
+                                                    showSuccessMessage = Triple(msg, "OK") {}
+                                                }
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
                                 )
-                                if (isSupporter) {
-                                    Text(
-                                        text = supporterTier ?: "PATRON",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF4ADE80)
-                                    )
-                                }
+                                AmniSecondaryButton(
+                                    text = "Lifetime ($19.99)",
+                                    onClick = {
+                                        (context as? Activity)?.let { act ->
+                                            viewModel.purchaseSupporter(act, "amniquest_lifetime_founder") { _, msg ->
+                                                if (msg != null) {
+                                                    showSuccessMessage = Triple(msg, "OK") {}
+                                                }
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = if (isSupporter)
-                                    "Thank you for supporting open-source development! All present and future artisan art drops and pixel themes are unlocked."
-                                else
-                                    "Unlock monthly creator art drops, pixel theme palettes, and directly support independent privacy-first development.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.LightGray,
-                                lineHeight = 16.sp
+                            AmniSecondaryButton(
+                                text = "Activate Offline License Key",
+                                onClick = { showLicenseDialog = true },
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            if (!isSupporter) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Button(
-                                        onClick = {
-                                            (context as? Activity)?.let { act ->
-                                                viewModel.purchaseSupporter(act, "amniquest_monthly_supporter") { _, msg ->
-                                                    if (msg != null) {
-                                                        showSuccessMessage = Triple(msg, "OK") {}
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color(0xFFC59B4E),
-                                            contentColor = Color.Black
-                                        ),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text("Monthly ($4.99)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                    }
-                                    Button(
-                                        onClick = {
-                                            (context as? Activity)?.let { act ->
-                                                viewModel.purchaseSupporter(act, "amniquest_lifetime_founder") { _, msg ->
-                                                    if (msg != null) {
-                                                        showSuccessMessage = Triple(msg, "OK") {}
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color(0xFF0B532E),
-                                            contentColor = Color.White
-                                        ),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text("Lifetime ($19.99)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                OutlinedButton(
-                                    onClick = { showLicenseDialog = true },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    border = BorderStroke(1.dp, Color(0xFF4A5568))
-                                ) {
-                                    Text("Activate Offline License Key", color = Color.LightGray, fontSize = 12.sp)
-                                }
-                            }
                         }
                     }
                 }
@@ -468,9 +429,9 @@ fun StoreScreen(
                     center = {
                         Box(
                             modifier = Modifier
-                                .size(100.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xFF2A2A2A)),
+                                .size(96.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                             contentAlignment = Alignment.Center
                         ) {
                             Image(
@@ -518,34 +479,24 @@ fun StoreScreen(
                             })
                     },
                     center = {
-                        OutlinedButton(
+                        AmniSecondaryButton(
+                            text = "Preview",
                             onClick = {
                                 selectedThemeItem = null
                                 val intent = Intent(context, ThemePreview::class.java)
                                 intent.putExtra("themeId", item.name)
                                 context.startActivity(intent)
-                            },
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = Color.White
-                            ),
-                            border = BorderStroke(1.dp, Color.Gray)
-                        ) {
-                            Text("Preview")
-                        }
-                        if(item.docLink!=null) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            OutlinedButton(
+                            }
+                        )
+                        if (item.docLink != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            AmniSecondaryButton(
+                                text = "Read Perks",
                                 onClick = {
                                     selectedThemeItem = null
                                     navController.navigate("${RootRoute.DocViewer.route}${item.docLink!!.toHex()}")
-                                },
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = Color.White
-                                ),
-                                border = BorderStroke(1.dp, Color.Gray)
-                            ) {
-                                Text("Read Perks")
-                            }
+                                }
+                            )
                         }
                     },
                     title = item.name,
@@ -594,65 +545,52 @@ fun StoreScreen(
 
             if (showLicenseDialog) {
                 Dialog(onDismissRequest = { showLicenseDialog = false }) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF1E222B),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
+                    AmniDialogSurface(
+                        modifier = Modifier.padding(16.dp)
                     ) {
-                        Column(modifier = Modifier.padding(20.dp)) {
-                            Text(
-                                "Activate Offline License",
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                style = MaterialTheme.typography.titleMedium
+                        Text(
+                            text = "Activate Offline License",
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "Enter your cryptographic ECDSA license key (received via email or supporter pass) to activate completely offline.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedTextField(
+                            value = licenseInputText,
+                            onValueChange = { licenseInputText = it },
+                            placeholder = { Text("Paste license key...") },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            singleLine = false,
+                            maxLines = 4
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AmniSecondaryButton(
+                                text = "Cancel",
+                                onClick = { showLicenseDialog = false },
+                                modifier = Modifier.weight(1f)
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                "Enter your cryptographic ECDSA license key (received via email or supporter pass) to activate completely offline.",
-                                color = Color.LightGray,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            OutlinedTextField(
-                                value = licenseInputText,
-                                onValueChange = { licenseInputText = it },
-                                placeholder = { Text("Paste license key...", color = Color.Gray, fontSize = 12.sp) },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = false,
-                                maxLines = 4
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                OutlinedButton(
-                                    onClick = { showLicenseDialog = false },
-                                    modifier = Modifier.padding(end = 8.dp)
-                                ) {
-                                    Text("Cancel", color = Color.LightGray)
-                                }
-                                Button(
-                                    onClick = {
-                                        viewModel.activateLicense(licenseInputText) { success, msg ->
-                                            if (msg != null) {
-                                                showSuccessMessage = Triple(msg, "OK") {}
-                                            }
-                                            if (success) {
-                                                showLicenseDialog = false
-                                            }
+                            AmniPrimaryButton(
+                                text = "Activate",
+                                onClick = {
+                                    viewModel.activateLicense(licenseInputText) { success, msg ->
+                                        if (msg != null) {
+                                            showSuccessMessage = Triple(msg, "OK") {}
                                         }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFFC59B4E),
-                                        contentColor = Color.Black
-                                    )
-                                ) {
-                                    Text("Activate", fontWeight = FontWeight.Bold)
-                                }
-                            }
+                                        if (success) {
+                                            showLicenseDialog = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
@@ -672,14 +610,14 @@ private fun CategorySelector(
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 16.dp),
+            .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = 16.dp)
     ) {
         items(categories) { category ->
-            CategoryItem(
-                storeCategory = category,
-                isSelected = category == selectedStoreCategory,
+            AmniFilterChip(
+                label = category.simpleName,
+                selected = category == selectedStoreCategory,
                 onClick = { onCategorySelected(category) }
             )
         }
@@ -687,111 +625,80 @@ private fun CategorySelector(
 }
 
 @Composable
-private fun CategoryItem(
-    storeCategory: StoreCategory,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    val backgroundColor = if (isSelected) Color.White else Color.Black
-    val contentColor = if (isSelected) Color.Black else Color.White
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = backgroundColor,
-        onClick = onClick,
-        modifier = Modifier.height(40.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-
-            Text(
-                text = storeCategory.simpleName,
-                color = contentColor,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 14.sp
-            )
-        }
-    }
-}
-@Composable
 private fun StoreItemCard(
     title: String,
-    description : String,
+    description: String,
     icon: Int,
     price: Int,
     onClick: () -> Unit,
 ) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1A1A1A)
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-    ) {
+    AmniSectionCard(onClick = onClick) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Item preview/icon
             Box(
                 modifier = Modifier
-                    .size(60.dp)
+                    .size(56.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF2A2A2A)),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
                     painter = painterResource(icon),
-                    contentDescription = title
+                    contentDescription = title,
+                    modifier = Modifier.size(36.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
-            // Item details
             Column(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = title,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-
-                Text(
-                    text = description,
-                    fontSize = 14.sp,
-                    color = Color.Gray,
-                    maxLines = 2,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+
+                if (description.isNotBlank()) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
-            // Price or actions
             Row(
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .background(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 Image(
                     painter = painterResource(R.drawable.ic_coin),
                     contentDescription = "Coins",
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = "$price",
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
         }
@@ -803,7 +710,7 @@ private fun PurchaseDialog(
     title: String,
     description: String,
     price: Int,
-    center: @Composable ()-> Unit,
+    center: @Composable () -> Unit,
     hasEnoughCoins: Boolean,
     inventoryCount: Int,
     userCoins: Int,
@@ -811,50 +718,42 @@ private fun PurchaseDialog(
     onPurchase: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = Color(0xFF1A1A1A)
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
+        AmniDialogSurface(
+            modifier = Modifier.padding(8.dp)
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Purchase ${title}?",
-                    fontSize = 20.sp,
+                    text = "Purchase $title?",
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 center()
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                Text(
-                    text = description,
-                    fontSize = 16.sp,
-                    color = Color.LightGray,
-                    textAlign = TextAlign.Center
-                )
+                if (description.isNotBlank()) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
 
-                Spacer(modifier = Modifier.height(24.dp))
-
-                // Price
                 Row(
                     modifier = Modifier
                         .background(
-                            color = Color(0xFF2A2A2A),
-                            shape = RoundedCornerShape(24.dp)
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(12.dp)
                         )
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -862,73 +761,62 @@ private fun PurchaseDialog(
                     Image(
                         painter = painterResource(R.drawable.ic_coin),
                         contentDescription = "Coins",
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "$price",
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
+                        style = MaterialTheme.typography.titleMedium
                     )
                     Spacer(modifier = Modifier.width(16.dp))
 
                     Icon(
                         painter = painterResource(R.drawable.baseline_inventory_24),
                         contentDescription = "Inventory",
-                        modifier = Modifier.size(20.dp)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "$inventoryCount",
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
+                        style = MaterialTheme.typography.titleMedium
                     )
                 }
 
-                // Not enough coins message
                 if (!hasEnoughCoins) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "You need ${price - userCoins} more coins!",
-                        color = Color(0xFFFF5252),
-                        fontSize = 16.sp
+                        text = "You need ${price - userCoins} more coins.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
                     )
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
-                // Buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    OutlinedButton(
+                    AmniSecondaryButton(
+                        text = "Cancel",
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = Color.White
-                        ),
-                        border = BorderStroke(1.dp, Color.Gray)
-                    ) {
-                        Text("Cancel")
-                    }
-
-                    Button(
-                        onClick = { onPurchase()
-                                  onDismiss()},
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f)
+                    )
+                    AmniPrimaryButton(
+                        text = "Purchase",
                         enabled = hasEnoughCoins,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFE091FF),
-                            contentColor = Color.Black,
-                            disabledContainerColor = Color(0xFF4A4A4A),
-                            disabledContentColor = Color.Gray
-                        )
-                    ) {
-                        Text("Purchase")
-                    }
+                        onClick = {
+                            onPurchase()
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }

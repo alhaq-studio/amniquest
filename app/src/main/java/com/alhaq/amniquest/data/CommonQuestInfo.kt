@@ -13,6 +13,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -64,7 +66,16 @@ data class CommonQuestInfo(
     @Transient
     var synced: Boolean = false,
     var last_updated: Long = System.currentTimeMillis(),  // Epoch millis
-    var isHardLock: Boolean = false
+    var isHardLock: Boolean = false,
+    var startMinuteOfDay: Int? = null,
+    var endMinuteOfDay: Int? = null,
+    var dailyWindowShiftMinutes: Int = 0,
+    var targetStartMinuteOfDay: Int? = null,
+    var blockScope: String = "DISTRACTIONS_ONLY",
+    var customBlockedPackages: Set<String> = emptySet(),
+    var focusDurationMinutes: Int = 0,
+    var focusDailyDeltaMinutes: Int = 0,
+    var focusTargetMinutes: Int = 0
 )
 
 
@@ -88,6 +99,13 @@ object BaseQuestConverter {
 
     @TypeConverter
     fun toIntegrationId(name: String): BaseIntegrationId = BaseIntegrationId.valueOf(name)
+
+    @TypeConverter
+    fun fromStringSet(set: Set<String>): String = json.encodeToString(set.toList())
+
+    @TypeConverter
+    fun toStringSet(jsonStr: String): Set<String> =
+        if (jsonStr.isBlank()) emptySet() else runCatching { json.decodeFromString<List<String>>(jsonStr).toSet() }.getOrDefault(emptySet())
 }
 
 @Dao
@@ -141,12 +159,28 @@ interface QuestDao {
 
 @Database(
     entities = [CommonQuestInfo::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(BaseQuestConverter::class)
 abstract class QuestDatabase : RoomDatabase() {
     abstract fun questDao(): QuestDao
+
+    companion object {
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE CommonQuestInfo ADD COLUMN startMinuteOfDay INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE CommonQuestInfo ADD COLUMN endMinuteOfDay INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE CommonQuestInfo ADD COLUMN dailyWindowShiftMinutes INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE CommonQuestInfo ADD COLUMN targetStartMinuteOfDay INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE CommonQuestInfo ADD COLUMN blockScope TEXT NOT NULL DEFAULT 'DISTRACTIONS_ONLY'")
+                db.execSQL("ALTER TABLE CommonQuestInfo ADD COLUMN customBlockedPackages TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE CommonQuestInfo ADD COLUMN focusDurationMinutes INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE CommonQuestInfo ADD COLUMN focusDailyDeltaMinutes INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE CommonQuestInfo ADD COLUMN focusTargetMinutes INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+    }
 }
 
 
@@ -161,7 +195,10 @@ object QuestModule {
                 context,
                 QuestDatabase::class.java,
                 "quest_database"
-            ).fallbackToDestructiveMigration(true).build()
+            )
+            .addMigrations(QuestDatabase.MIGRATION_2_3)
+            .fallbackToDestructiveMigration(true)
+            .build()
     }
 
     @Singleton

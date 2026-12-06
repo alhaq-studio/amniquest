@@ -1,0 +1,15 @@
+{
+  "content": "I, #{userName}, pledge to complete Outdoor Walk on #{selected_days} starting today until #{auto_destruct} between #{time_range}. I will verify completion locally on-device with a photo.",
+  "requirements": "none",
+  "basicQuest": {
+    "title": "Outdoor Walk",
+    "instructions": "Step outside for a walk and take a clear photo of the outdoor path, sidewalk, or park with trees.",
+    "integration_id": "AI_SNAP"
+  },
+  "questExtra": {
+    "AiSnap": {
+      "taskDescription": "an outdoor walking path with trees",
+      "features": []
+    }
+  }
+}

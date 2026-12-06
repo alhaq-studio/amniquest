@@ -34,6 +34,8 @@ import com.alhaq.amniquest.core.utils.managers.QuestHelper
 import com.alhaq.amniquest.core.core.utils.ScreenUsageStatsHelper
 import com.alhaq.amniquest.core.core.utils.getCurrentDate
 import com.alhaq.amniquest.core.core.utils.getCurrentDay
+import com.alhaq.amniquest.core.core.utils.managers.QuestBlockScope
+import com.alhaq.amniquest.core.core.utils.managers.SystemSafetyAllowlist
 import com.alhaq.amniquest.core.core.utils.managers.getCachedApps
 import com.alhaq.amniquest.core.core.utils.managers.reloadApps
 import com.alhaq.amniquest.data.AppInfo
@@ -87,6 +89,8 @@ class AppListViewModel @Inject constructor(
     var remainingFreePassesToday = MutableStateFlow(0)
 
     val isHardLockedQuestsToday = MutableStateFlow<Boolean>(false)
+    @Volatile
+    private var cachedHardLockQuests: List<com.alhaq.amniquest.data.CommonQuestInfo> = emptyList()
 
     val customizationInfo = userRepository.customizationInfoState
 
@@ -153,16 +157,28 @@ class AppListViewModel @Inject constructor(
         userRepository.setAutoFocusSearch(autoFocus)
     }
 
+    fun refreshHardLockState() {
+        isHardLockedQuestsToday.value = cachedHardLockQuests.any { QuestHelper.isHardLockActive(it) }
+    }
+
+    private fun isBlockedByActiveHardLock(packageName: String, isGlobalDistraction: Boolean): Boolean {
+        if (SystemSafetyAllowlist.isProtectedPackage(context, packageName)) return false
+        val activeHardLocks = cachedHardLockQuests.filter { QuestHelper.isHardLockActive(it) }
+        if (activeHardLocks.isEmpty()) return false
+        return activeHardLocks.any { quest ->
+            when (QuestBlockScope.fromString(quest.blockScope)) {
+                QuestBlockScope.ALL_NON_ESSENTIAL -> true
+                QuestBlockScope.CUSTOM_LIST -> packageName in quest.customBlockedPackages
+                QuestBlockScope.DISTRACTIONS_ONLY -> isGlobalDistraction
+            }
+        }
+    }
+
     suspend fun loadHardLockedQuests() {
         questRepository.getHardLockedQuests().collectLatest { unfiltered ->
-            val todayDay = getCurrentDay()
-            val filtered = unfiltered.filter {
-                !it.is_destroyed && it.selected_days.contains(todayDay) && it.last_completed_on != getCurrentDate() &&
-                !QuestHelper.isTimeOver(it)
-            }
-            isHardLockedQuestsToday.value = filtered.isNotEmpty()
+            cachedHardLockQuests = unfiltered
+            refreshHardLockState()
         }
-
     }
 
     fun loadMinutePer5Coins(){
@@ -208,11 +224,19 @@ class AppListViewModel @Inject constructor(
         reloadDistractions()
         loadMinutePer5Coins()
         reloadUnlockedApps()
+        refreshHardLockState()
+        if (SystemSafetyAllowlist.isProtectedPackage(context, packageName)) {
+            launchApp(context, packageName)
+            onSearchQueryChange("")
+            return
+        }
         val cooldownUntil = unlockedDistractions.value[packageName] ?: 0L
         val isDistraction = _distractions.value.contains(packageName)
+        val blockedByHardLock = isBlockedByActiveHardLock(packageName, isDistraction)
+        isHardLockedQuestsToday.value = blockedByHardLock
 
         Log.d("Distracting apps", _distractions.value.toString())
-        if (isDistraction && (cooldownUntil == -1L || System.currentTimeMillis() > cooldownUntil)) {
+        if (blockedByHardLock || (isDistraction && (cooldownUntil == -1L || System.currentTimeMillis() > cooldownUntil))) {
             _selectedPackage.value = packageName
             _showCoinDialog.value = true
         } else {

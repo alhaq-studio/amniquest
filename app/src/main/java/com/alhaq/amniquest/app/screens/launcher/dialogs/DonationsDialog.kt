@@ -54,7 +54,7 @@ fun DonationsDialog(onDismiss: ()-> Unit) {
 
                 OutlinedButton(
                     onClick = {
-                        val url = "https://digipaws.life/donate"
+                        val url = "https://alhaq.uk/support.html"
                         val intent = Intent(Intent.ACTION_VIEW).apply {
                             data = url.toUri()
                         }

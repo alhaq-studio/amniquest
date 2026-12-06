@@ -1,0 +1,15 @@
+{
+  "content": "I, #{userName}, pledge to complete Make Your Bed on #{selected_days} starting today until #{auto_destruct} between #{time_range}. I will verify completion locally on-device with a photo.",
+  "requirements": "none",
+  "basicQuest": {
+    "title": "Make Your Bed",
+    "instructions": "Make your bed and take a photo clearly showing the neatly made bed and pillows.",
+    "integration_id": "AI_SNAP"
+  },
+  "questExtra": {
+    "AiSnap": {
+      "taskDescription": "a made bed with pillows in a bedroom",
+      "features": []
+    }
+  }
+}

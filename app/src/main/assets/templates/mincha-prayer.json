@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Mincha (Afternoon Prayer) on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "Siddur (optional)",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Mincha (Afternoon Prayer)",
+    "instructions": "Step away from afternoon work to complete Mincha before sunset.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      13,
+      18
+    ],
+    "startMinuteOfDay": 780,
+    "endMinuteOfDay": 1080,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Write a brief afternoon reflection after completing Mincha.",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "an open book with printed pages",
+      "features": []
+    }
+  }
+}

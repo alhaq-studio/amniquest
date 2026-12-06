@@ -1,0 +1,31 @@
+{
+  "content": "I, #{userName}, pledge to complete Jumu'ah Prayer on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Jumu'ah Prayer",
+    "instructions": "Attend Friday Jumu'ah prayer and listen to the sermon.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "FRI"
+    ],
+    "time_range": [
+      12,
+      15
+    ],
+    "startMinuteOfDay": 720,
+    "endMinuteOfDay": 900,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Summarize one takeaway or reminder from today's khutbah.",
+      "minWordCount": 15
+    },
+    "AiSnap": {
+      "taskDescription": "a prayer mat on the floor",
+      "features": []
+    }
+  }
+}

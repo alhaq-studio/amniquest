@@ -3,11 +3,12 @@
 package com.alhaq.amniquest.app.screens.quest.templates
 
 import android.annotation.SuppressLint
-import android.util.Log
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,12 +37,17 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -49,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,44 +76,76 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavController
 import com.alhaq.amniquest.R
+import com.alhaq.amniquest.app.screens.components.AmniTopBar
 import com.alhaq.amniquest.app.screens.quest.setup.ai_snap.model.ModelDownloadDialog
 import com.alhaq.amniquest.app.screens.quest.setup.components.DateSelector
-import com.alhaq.amniquest.app.screens.quest.setup.components.TimeRangeDialog
+import com.alhaq.amniquest.app.screens.quest.setup.components.MinuteTimeRangeDialog
 import com.alhaq.amniquest.app.screens.quest.setup.deep_focus.SelectAppsDialog
-import com.alhaq.amniquest.data.TemplateVariable
-import com.alhaq.amniquest.data.VariableType
+import com.alhaq.amniquest.app.theme.LocalIs24HrClock
 import com.alhaq.amniquest.core.core.utils.getCurrentDate
+import com.alhaq.amniquest.core.core.utils.managers.QuestBlockScope
 import com.alhaq.amniquest.core.core.utils.managers.formatAppList
-import com.alhaq.amniquest.core.core.utils.readableTimeRange
+import com.alhaq.amniquest.core.core.utils.readableMinuteRange
 import com.alhaq.amniquest.data.BaseIntegrationId
 import com.alhaq.amniquest.data.DayOfWeek
+import com.alhaq.amniquest.data.TemplateVariable
+import com.alhaq.amniquest.data.VariableType
 import com.alhaq.amniquest.data.json
+import kotlin.math.roundToInt
 
+private fun parseTimeRangeToMinutes(raw: String, fallbackStart: Int, fallbackEnd: Int): Pair<Int, Int> {
+    val parsed = runCatching { json.decodeFromString<List<Int>>(raw) }.getOrNull()
+    if (parsed == null || parsed.size < 2) return fallbackStart to fallbackEnd
+    val a = parsed[0]
+    val b = parsed[1]
+    return if (a > 24 || b > 24) {
+        a.coerceIn(0, 1435) to b.coerceIn(5, 1440)
+    } else {
+        (a.coerceIn(0, 23) * 60) to (b.coerceIn(1, 24) * 60)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @SuppressLint("MutableCollectionMutableState")
 @Composable
-fun SetupTemplate(controller: NavController,viewModel: TemplatesViewModel) {
+fun SetupTemplate(controller: NavController, viewModel: TemplatesViewModel) {
     val isLoading by viewModel.isLoading.collectAsState()
     val templateContent by viewModel.selectedTemplateContent.collectAsState()
     val variableValues by viewModel.variableValues.collectAsState()
 
+    val selectedVerification by viewModel.selectedVerification.collectAsState()
+    val writingPrompt by viewModel.writingPrompt.collectAsState()
+    val writingMinWords by viewModel.writingMinWords.collectAsState()
+    val aiSnapDescription by viewModel.aiSnapDescription.collectAsState()
+    val startMinute by viewModel.startMinuteOfDay.collectAsState()
+    val endMinute by viewModel.endMinuteOfDay.collectAsState()
+    val dailyShift by viewModel.dailyWindowShiftMinutes.collectAsState()
+    val isHardLock by viewModel.isHardLock.collectAsState()
+    val blockScope by viewModel.blockScope.collectAsState()
+    val customBlocked by viewModel.customBlockedPackages.collectAsState()
+    val focusDuration by viewModel.focusDurationMinutes.collectAsState()
+    val focusDelta by viewModel.focusDailyDeltaMinutes.collectAsState()
+
     var showSaveConfirmation by remember { mutableStateOf(false) }
     var currentVariable by remember { mutableStateOf<TemplateVariable?>(null) }
-    var isModelDownloadDialogVisible =remember{ mutableStateOf(false)}
+    var showCustomAppsDialog by remember { mutableStateOf(false) }
+    val isModelDownloadDialogVisible = remember { mutableStateOf(false) }
+    val is24Hr = LocalIs24HrClock.current
+
+    val isSelectableVerification =
+        templateContent?.selectableVerification == true ||
+            viewModel.selectedTemplate?.selectableVerification == true
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Setup Template",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
+            AmniTopBar(
+                title = "Setup Template",
+                onBack = { controller.popBackStack() },
                 actions = {
-                    if (templateContent?.basicQuest?.integration_id == BaseIntegrationId.AI_SNAP) {
-                        androidx.compose.material3.IconButton(
+                    if (selectedVerification == BaseIntegrationId.AI_SNAP) {
+                        IconButton(
                             onClick = { isModelDownloadDialogVisible.value = true }
                         ) {
                             Icon(
@@ -115,11 +155,7 @@ fun SetupTemplate(controller: NavController,viewModel: TemplatesViewModel) {
                             )
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         },
         floatingActionButton = {
@@ -135,9 +171,23 @@ fun SetupTemplate(controller: NavController,viewModel: TemplatesViewModel) {
             }
         }
     ) { padding ->
-        if(templateContent?.basicQuest?.integration_id == BaseIntegrationId.AI_SNAP){
+        if (selectedVerification == BaseIntegrationId.AI_SNAP) {
             ModelDownloadDialog(modelDownloadDialogVisible = isModelDownloadDialogVisible)
         }
+        if (showCustomAppsDialog) {
+            val selectedAppsState = remember(customBlocked) {
+                mutableStateListOf<String>().apply { addAll(customBlocked) }
+            }
+            SelectAppsDialog(
+                selectedApps = selectedAppsState,
+                onDismiss = { showCustomAppsDialog = false },
+                onConfirm = {
+                    viewModel.customBlockedPackages.value = selectedAppsState.toSet()
+                    showCustomAppsDialog = false
+                }
+            )
+        }
+
         if (isLoading) {
             Box(
                 modifier = Modifier
@@ -164,49 +214,296 @@ fun SetupTemplate(controller: NavController,viewModel: TemplatesViewModel) {
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // Info banner
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        shape = RoundedCornerShape(12.dp)
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer
                     ) {
                         Row(
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Info,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = if (getCurrentDate() == viewModel.userCreatedOn)"Click on the highlighted items to change values" else "Fake a quest if you want. It'll sit in your history, reminding you you're a fraud. Real ones can ignore this, you’ve got nothing to hide.",
+                                text = if (getCurrentDate() == viewModel.userCreatedOn) {
+                                    "Tap any highlighted item below to customize days, 5-minute windows, or details."
+                                } else {
+                                    "Tap highlighted items to adjust schedule and verification before saving."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
                         }
                     }
 
+                    // Pledge / clickable variable text
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
-                            .padding(bottom = 80.dp) // Space for FAB
                     ) {
                         ClickableTemplateText(
                             content = data.content.replace("#{userName}", viewModel.username),
                             variables = data.variableTypes,
                             variableValues = variableValues,
+                            fallbackStartMin = startMinute,
+                            fallbackEndMin = endMinute,
                             onVariableClick = { variable ->
                                 currentVariable = variable
                             }
                         )
                     }
+
+                    // Axis A: Selectable Verification Method (for Faith, Routine, and multi-mode templates)
+                    if (isSelectableVerification) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Verification Method",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = selectedVerification == BaseIntegrationId.SWIFT_MARK,
+                                        onClick = { viewModel.selectedVerification.value = BaseIntegrationId.SWIFT_MARK },
+                                        label = { Text("Swift Mark") }
+                                    )
+                                    FilterChip(
+                                        selected = selectedVerification == BaseIntegrationId.WRITING_REFLECTION,
+                                        onClick = { viewModel.selectedVerification.value = BaseIntegrationId.WRITING_REFLECTION },
+                                        label = { Text("Writing Reflection") }
+                                    )
+                                    FilterChip(
+                                        selected = selectedVerification == BaseIntegrationId.AI_SNAP,
+                                        onClick = { viewModel.selectedVerification.value = BaseIntegrationId.AI_SNAP },
+                                        label = { Text("AI Snap") }
+                                    )
+                                }
+
+                                when (selectedVerification) {
+                                    BaseIntegrationId.SWIFT_MARK -> {
+                                        Text(
+                                            text = "Honor-based manual completion — tap Complete once finished.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    BaseIntegrationId.WRITING_REFLECTION -> {
+                                        OutlinedTextField(
+                                            value = writingPrompt,
+                                            onValueChange = { viewModel.writingPrompt.value = it },
+                                            label = { Text("Reflection Prompt") },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            minLines = 2
+                                        )
+                                        Text(
+                                            text = "Minimum words: $writingMinWords (stored 100% locally)",
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                        Slider(
+                                            value = writingMinWords.toFloat().coerceIn(5f, 100f),
+                                            onValueChange = {
+                                                viewModel.writingMinWords.value = ((it / 5f).roundToInt() * 5).coerceIn(5, 100)
+                                            },
+                                            valueRange = 5f..100f,
+                                            steps = 18
+                                        )
+                                    }
+                                    BaseIntegrationId.AI_SNAP -> {
+                                        OutlinedTextField(
+                                            value = aiSnapDescription,
+                                            onValueChange = { viewModel.aiSnapDescription.value = it },
+                                            label = { Text("Photo Target (Concrete Object)") },
+                                            placeholder = { Text("e.g. a prayer mat on the floor, an open book") },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            singleLine = true
+                                        )
+                                        Text(
+                                            text = "Verified 100% on-device via SigLIP 2 (or your personal Gemini key).",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    else -> Unit
+                                }
+                            }
+                        }
+                    }
+
+                    // Axis B: Locking / Blocking Enforcement & Daily Progression (composable on ALL templates)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "Hard-Lock Window",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "Block selected apps during this quest window until done",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = isHardLock,
+                                    onCheckedChange = { viewModel.isHardLock.value = it }
+                                )
+                            }
+
+                            if (isHardLock || focusDuration > 0) {
+                                Text(
+                                    text = "Blocking Scope",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = blockScope == QuestBlockScope.DISTRACTIONS_ONLY,
+                                        onClick = { viewModel.blockScope.value = QuestBlockScope.DISTRACTIONS_ONLY },
+                                        label = { Text("Distractions Only") }
+                                    )
+                                    FilterChip(
+                                        selected = blockScope == QuestBlockScope.CUSTOM_LIST,
+                                        onClick = { viewModel.blockScope.value = QuestBlockScope.CUSTOM_LIST },
+                                        label = { Text("Custom Apps (${customBlocked.size})") }
+                                    )
+                                    FilterChip(
+                                        selected = blockScope == QuestBlockScope.ALL_NON_ESSENTIAL,
+                                        onClick = { viewModel.blockScope.value = QuestBlockScope.ALL_NON_ESSENTIAL },
+                                        label = { Text("All Non-Essential") }
+                                    )
+                                }
+
+                                if (blockScope == QuestBlockScope.CUSTOM_LIST) {
+                                    OutlinedButton(
+                                        onClick = { showCustomAppsDialog = true },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Select Blocked Apps (${customBlocked.size})")
+                                    }
+                                }
+
+                                Text(
+                                    text = "Safety guarantee: System apps, Phone, Messages, Emergency, Settings, Clock, Keyboard, and AmniQuest are never blocked.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            HorizontalDivider()
+
+                            // Daily Calendar Window Shift
+                            val isFullDay = startMinute == 0 && endMinute >= 1440
+                            if (!isFullDay) {
+                                val shiftLabel = when {
+                                    dailyShift > 0 -> "+$dailyShift min/day later"
+                                    dailyShift < 0 -> "$dailyShift min/day earlier"
+                                    else -> "Off (fixed window)"
+                                }
+                                Text(
+                                    text = "Daily Window Shift: $shiftLabel",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                Slider(
+                                    value = dailyShift.toFloat().coerceIn(-30f, 30f),
+                                    onValueChange = {
+                                        viewModel.dailyWindowShiftMinutes.value = (it / 5f).roundToInt() * 5
+                                    },
+                                    valueRange = -30f..30f,
+                                    steps = 11
+                                )
+                            }
+
+                            // Optional Composable Timed Focus Lock
+                            Text(
+                                text = if (focusDuration == 0) "Timed Focus Lock: Off" else "Timed Focus Lock: $focusDuration min",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Slider(
+                                value = focusDuration.toFloat().coerceIn(0f, 90f),
+                                onValueChange = {
+                                    viewModel.focusDurationMinutes.value = ((it / 5f).roundToInt() * 5).coerceIn(0, 90)
+                                },
+                                valueRange = 0f..90f,
+                                steps = 17
+                            )
+                            if (focusDuration > 0) {
+                                val deltaText = when {
+                                    focusDelta > 0 -> "+$focusDelta min/day"
+                                    focusDelta < 0 -> "$focusDelta min/day"
+                                    else -> "Constant duration"
+                                }
+                                Text(
+                                    text = "Daily Focus Progression: $deltaText",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                                Slider(
+                                    value = focusDelta.toFloat().coerceIn(-15f, 15f),
+                                    onValueChange = {
+                                        viewModel.focusDailyDeltaMinutes.value = (it / 5f).roundToInt() * 5
+                                    },
+                                    valueRange = -15f..15f,
+                                    steps = 5
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(84.dp))
                 }
             } ?: Box(
                 modifier = Modifier
@@ -235,14 +532,28 @@ fun SetupTemplate(controller: NavController,viewModel: TemplatesViewModel) {
 
     // Variable edit dialog
     if (currentVariable != null) {
-        VariableEditDialog(
-            variable = currentVariable!!,
-            initialValue = variableValues[currentVariable!!.name] ?: "",
-            onDismiss = { currentVariable = null },
-            onSave = { name, value ->
-                viewModel.setVariable(name,value)
-            }
-        )
+        val activeVar = currentVariable!!
+        if (activeVar.type == VariableType.timeRange) {
+            MinuteTimeRangeDialog(
+                initialStartMinute = startMinute,
+                initialEndMinute = endMinute,
+                is24Hr = is24Hr,
+                onDismiss = { currentVariable = null },
+                onConfirm = { s, e ->
+                    viewModel.setTimeWindowMinutes(s, e)
+                    currentVariable = null
+                }
+            )
+        } else {
+            VariableEditDialog(
+                variable = activeVar,
+                initialValue = variableValues[activeVar.name] ?: "",
+                onDismiss = { currentVariable = null },
+                onSave = { name, value ->
+                    viewModel.setVariable(name, value)
+                }
+            )
+        }
     }
 
     // Save confirmation dialog
@@ -255,7 +566,6 @@ fun SetupTemplate(controller: NavController,viewModel: TemplatesViewModel) {
             } ?: 0,
             onDismiss = { showSaveConfirmation = false },
             onConfirm = {
-                // Handle save logic here
                 showSaveConfirmation = false
                 viewModel.addToQuests {
                     controller.popBackStack()
@@ -271,9 +581,13 @@ private fun ClickableTemplateText(
     content: String,
     variables: List<TemplateVariable>,
     variableValues: Map<String, String>,
+    fallbackStartMin: Int,
+    fallbackEndMin: Int,
     onVariableClick: (TemplateVariable) -> Unit
 ) {
     val variableRegex = Regex("#\\{([^}]+)\\}")
+    val is24Hr = LocalIs24HrClock.current
+    val context = LocalContext.current
 
     val annotatedString = buildAnnotatedString {
         var lastIndex = 0
@@ -306,29 +620,29 @@ private fun ClickableTemplateText(
                             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
                     )
                 ) {
-                    when(variable.type){
+                    when (variable.type) {
                         VariableType.daysOfWeek -> {
-                            val v = json.decodeFromString<Set<DayOfWeek>>(displayText)
-                            displayText = if(v.size == 7) "Everyday" else v.joinToString(", ") { it.name }
+                            val v = runCatching { json.decodeFromString<Set<DayOfWeek>>(displayText) }
+                                .getOrDefault(DayOfWeek.entries.toSet())
+                            displayText = if (v.size == 7) "Everyday" else v.joinToString(", ") { it.name }
                         }
                         VariableType.date -> {
-                            if(displayText=="9999-06-21") {
+                            if (displayText == "9999-06-21") {
                                 displayText = "forever"
                             }
                         }
                         VariableType.timeRange -> {
-                            val v = json.decodeFromString<List<Int>>(displayText)
-                            displayText = readableTimeRange(v)
+                            val (s, e) = parseTimeRangeToMinutes(displayText, fallbackStartMin, fallbackEndMin)
+                            displayText = readableMinuteRange(s, e, is24Hr)
                         }
                         VariableType.text -> {}
                         VariableType.number -> {}
                         VariableType.appSelector -> {
-                            displayText = formatAppList(json.decodeFromString(displayText),LocalContext.current)
+                            displayText = formatAppList(json.decodeFromString(displayText), context)
                         }
                     }
                     displayText = variable.label + ": " + displayText
                     append(displayText)
-
                 }
                 pop()
             } else {
@@ -390,7 +704,6 @@ private fun VariableEditDialog(
                 )
 
                 when (variable.type) {
-
                     VariableType.daysOfWeek -> {
                         Text(
                             text = "Select days:",
@@ -398,7 +711,7 @@ private fun VariableEditDialog(
                             modifier = Modifier.padding(bottom = 12.dp)
                         )
                         DaysOfWeekSelectorDialog(
-                            initialSelected = if(textValue.isEmpty()) emptySet() else json.decodeFromString<Set<DayOfWeek>>(textValue) ,
+                            initialSelected = if (textValue.isEmpty()) emptySet() else json.decodeFromString<Set<DayOfWeek>>(textValue),
                             onSelectionChanged = { selected ->
                                 textValue = json.encodeToString(selected)
                             }
@@ -411,23 +724,7 @@ private fun VariableEditDialog(
                         }
                     }
                     VariableType.timeRange -> {
-                        var v = (if(textValue.isEmpty()){
-                            listOf(0,24)
-                        } else {
-                            json.decodeFromString(textValue)
-                        })
-                        TimeRangeDialog(
-                            v[0], v[1],
-                            onDismiss = onDismiss
-
-                        ) { i,e ->
-                            v = listOf(i,e)
-                            textValue = json.encodeToString(v)
-                            onSave(variable.name, textValue.ifBlank { variable.getDefaultValue().toString() })
-
-                            Log.d("time",v.toString())
-                            onDismiss()
-                        }
+                        // Handled directly by MinuteTimeRangeDialog in SetupTemplate
                     }
                     VariableType.text -> {
                         OutlinedTextField(
@@ -440,14 +737,13 @@ private fun VariableEditDialog(
                             shape = RoundedCornerShape(12.dp)
                         )
                     }
-
-                    VariableType.number ->  OutlinedTextField(
+                    VariableType.number -> OutlinedTextField(
                         value = textValue,
                         onValueChange = {
-                            try{
-                                it.toInt()
+                            if (it.isEmpty() || it == "-" || it.toIntOrNull() != null) {
                                 textValue = it
-                            }catch (_: Exception){} },
+                            }
+                        },
                         label = { Text(variable.label) },
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -455,12 +751,11 @@ private fun VariableEditDialog(
                         maxLines = 5,
                         shape = RoundedCornerShape(12.dp)
                     )
-
                     VariableType.appSelector -> {
-                        var selectedApps = remember { mutableStateListOf<String>() }
-                        SelectAppsDialog(selectedApps,onDismiss, onConfirm = {
+                        val selectedApps = remember { mutableStateListOf<String>() }
+                        SelectAppsDialog(selectedApps, onDismiss, onConfirm = {
                             textValue = json.encodeToString(selectedApps.toSet())
-                            onSave(variable.name, textValue.ifBlank { variable.getDefaultValue().toString() })
+                            onSave(variable.name, textValue.ifBlank { variable.getDefaultValue() })
                             onDismiss()
                         })
                     }
@@ -482,7 +777,8 @@ private fun VariableEditDialog(
                     Button(
                         onClick = {
                             onDismiss()
-                            onSave(variable.name, textValue.ifBlank { "Not set" }) },
+                            onSave(variable.name, textValue.ifBlank { "Not set" })
+                        },
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Icon(
@@ -551,7 +847,6 @@ fun SaveConfirmationDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {

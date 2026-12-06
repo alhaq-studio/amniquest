@@ -10,8 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ElevatedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
@@ -38,19 +39,19 @@ fun SetFocusTimeUI(
         unit = focusTime.initialUnit,
         onUpdate = { value, unit ->
             val initial = convertToMinutes(value, unit)
-            val goal = convertToMinutes(focusTime.finalTime, focusTime.finalUnit)
-            if (initial in 0..goal) {
+            if (initial >= 0) {
                 onUpdate(focusTime.copy(initialTime = value, initialUnit = unit))
             }
         }
     )
 
     TimeInputRow(
-        label = "Increment Daily by",
-        description = "How much to increase each day",
+        label = "Daily Change (+ or -)",
+        description = "Increase (+) or decrease (-) duration each day (minutes)",
         time = focusTime.incrementTime,
         unit = focusTime.incrementUnit,
         availableUnits = listOf("m"),
+        allowNegative = true,
         onUpdate = { value, unit ->
             onUpdate(focusTime.copy(incrementTime = value, incrementUnit = unit))
         }
@@ -58,13 +59,12 @@ fun SetFocusTimeUI(
 
     TimeInputRow(
         label = "Goal Focus Time",
-        description = "Target duration to build up to",
+        description = "Target cap to build up to or taper down to",
         time = focusTime.finalTime,
         unit = focusTime.finalUnit,
         onUpdate = { value, unit ->
-            val initial = convertToMinutes(focusTime.initialTime, focusTime.initialUnit)
             val goal = convertToMinutes(value, unit)
-            if (goal >= initial) {
+            if (goal >= 0) {
                 onUpdate(focusTime.copy(finalTime = value, finalUnit = unit))
             }
         }
@@ -78,7 +78,8 @@ fun TimeInputRow(
     time: String,
     unit: String,
     onUpdate: (String, String) -> Unit,
-    availableUnits: List<String> = listOf("h", "m")
+    availableUnits: List<String> = listOf("h", "m"),
+    allowNegative: Boolean = false
 ) {
     Column(
         modifier = Modifier
@@ -108,6 +109,7 @@ fun TimeInputRow(
             time = time,
             onUpdate = onUpdate,
             unit = unit,
+            allowNegative = allowNegative,
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -121,7 +123,8 @@ fun TimeUnitSelector(
     time: String,
     unit: String,
     onUpdate: (String, String) -> Unit,
-    units: List<String>
+    units: List<String>,
+    allowNegative: Boolean = false
 ) {
     Row(
         modifier = modifier
@@ -136,12 +139,20 @@ fun TimeUnitSelector(
             BasicTextField(
                 value = time,
                 onValueChange = { newValue ->
-                    // Only accept digits
-                    if (newValue.isEmpty() || newValue.all { it.isDigit() }) {
+                    val isValid = if (allowNegative) {
+                        newValue.isEmpty() || newValue == "-" ||
+                            (newValue.startsWith("-") && newValue.drop(1).all { it.isDigit() }) ||
+                            newValue.all { it.isDigit() }
+                    } else {
+                        newValue.isEmpty() || newValue.all { it.isDigit() }
+                    }
+                    if (isValid) {
                         onUpdate(newValue, unit)
                     }
                 },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (allowNegative) KeyboardType.Text else KeyboardType.Number
+                ),
                 textStyle = TextStyle(
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 18.sp,
@@ -175,17 +186,19 @@ fun TimeUnitSelector(
             modifier = Modifier
                 .weight(0.6f)
                 .padding(start = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             units.forEach { currentUnit ->
-                ElevatedButton(
+                val isSelected = selectedUnit == currentUnit
+                Button(
                     onClick = { onSelect(currentUnit) },
-                    colors = ButtonDefaults.elevatedButtonColors(
-                        containerColor = if (selectedUnit == currentUnit)
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isSelected)
                             MaterialTheme.colorScheme.primary
                         else
-                            MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = if (selectedUnit == currentUnit)
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (isSelected)
                             MaterialTheme.colorScheme.onPrimary
                         else
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -196,7 +209,7 @@ fun TimeUnitSelector(
                     Text(
                         text = if (currentUnit == "h") "Hours" else "Minutes",
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selectedUnit == currentUnit) FontWeight.Bold else FontWeight.Normal
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                     )
                 }
             }

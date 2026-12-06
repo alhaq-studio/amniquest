@@ -59,6 +59,8 @@ import com.alhaq.amniquest.AiSnapQuestViewVM
 import com.alhaq.amniquest.BuildConfig
 import com.alhaq.amniquest.R
 import com.alhaq.amniquest.app.navigation.RootRoute
+import com.alhaq.amniquest.app.screens.components.AmniPrimaryButton
+import com.alhaq.amniquest.app.screens.components.AmniTopBar
 import com.alhaq.amniquest.app.screens.etc.MarkdownComposer
 import com.alhaq.amniquest.app.screens.etc.MdComponent
 import com.alhaq.amniquest.app.screens.etc.parseMarkdown
@@ -176,32 +178,28 @@ fun SetAiSnap(editQuestId:String? = null,navController: NavHostController, viewM
     } else {
         Scaffold(
             modifier = Modifier.safeDrawingPadding(),
+            containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp),
-                            text = "AI Snap",
-                            style = MaterialTheme.typography.headlineLarge,
-                        )
-                    },
+                AmniTopBar(
+                    title = if (editQuestId == null) "AI Snap" else "Edit AI Snap",
+                    onBack = { navController.popBackStack() },
                     actions = {
                         IconButton(onClick = { isModelDownloadDialogVisible.value = true }) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_quest_ai_snap),
                                 contentDescription = "Select AI Model",
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
-                        Icon(
-                            painter = painterResource(R.drawable.outline_help_24),
-                            contentDescription = "Help",
-                            modifier = Modifier.clickable {
-                                navController.navigate("${RootRoute.IntegrationDocs.route}${IntegrationId.AI_SNAP.name}")
-                            }.size(30.dp)
-                        )
+                        IconButton(onClick = {
+                            navController.navigate("${RootRoute.IntegrationDocs.route}${IntegrationId.AI_SNAP.name}")
+                        }) {
+                            Icon(
+                                painter = painterResource(R.drawable.outline_help_24),
+                                contentDescription = "Help",
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
                     }
                 )
             }
@@ -288,28 +286,17 @@ fun SetAiSnap(editQuestId:String? = null,navController: NavHostController, viewM
                         AddRemoveListWithDialog(items = features)
                     }
 
-                    Button(
+                    AmniPrimaryButton(
+                        text = if (editQuestId == null) "Create Quest" else "Save Changes",
+                        icon = Icons.Default.Done,
                         enabled = questInfoState.selectedDays.isNotEmpty() && taskDescription.isNotBlank(),
                         onClick = {
                             if (taskDescription.isNotBlank()) {
                                 viewModel.isReviewDialogVisible.value = true
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Done,
-                                contentDescription = "Done"
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (editQuestId == null) "Create Quest" else "Save Changes",
-
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     Spacer(Modifier.size(100.dp))
                 }

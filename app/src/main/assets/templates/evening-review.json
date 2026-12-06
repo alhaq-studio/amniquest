@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Evening Review on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Evening Review",
+    "instructions": "Spend 2 minutes reviewing today and setting tomorrow's main priority.",
+    "integration_id": "WRITING_REFLECTION",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      19,
+      24
+    ],
+    "startMinuteOfDay": 1140,
+    "endMinuteOfDay": 1440,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "What went well today, what will you improve, and what is tomorrow's #1 priority?",
+      "minWordCount": 20
+    },
+    "AiSnap": {
+      "taskDescription": "an open notebook with handwriting",
+      "features": []
+    }
+  }
+}

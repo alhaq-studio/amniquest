@@ -32,6 +32,8 @@ import kotlinx.coroutines.withContext
 import com.alhaq.amniquest.MainActivity
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.core.R
+import com.alhaq.amniquest.core.core.utils.managers.QuestBlockScope
+import com.alhaq.amniquest.core.core.utils.managers.SystemSafetyAllowlist
 import com.alhaq.amniquest.core.core.utils.managers.getKeyboards
 import com.alhaq.amniquest.core.core.utils.managers.reloadApps
 import java.util.Date
@@ -268,8 +270,10 @@ class AppBlockerService : Service() {
     ): Boolean {
         if (detectedForegroundPackage == null) return false
 
-        // Skip showing lock screen for our own app
-        if (detectedForegroundPackage == packageName) {
+        // Skip showing lock screen for our own app or protected system/emergency/utility packages
+        if (detectedForegroundPackage == packageName ||
+            SystemSafetyAllowlist.isProtectedPackage(this, detectedForegroundPackage)
+        ) {
             return false
         }
 
@@ -339,6 +343,12 @@ class AppBlockerService : Service() {
         // and it's not due to biometric auth flow for the *same* app.
         // We now handle `temporarilyUnlockedAppsWithExpiry` as a map, so we don't clear a single flag.
         // The cleanup is handled by `cleanUpExpiredUnlocks`.
+
+        // Never lock protected system, emergency, phone, SMS, settings, or keyboard apps
+        if (SystemSafetyAllowlist.isProtectedPackage(this, foregroundPackage)) {
+            lastForegroundPackage = foregroundPackage
+            return
+        }
 
         // Check if the current foreground app needs to be locked
         // This is the main locking condition after other checks.
@@ -473,18 +483,24 @@ class AppBlockerService : Service() {
             val result = reloadApps(pm, applicationContext)
 
             if (result.isSuccess) {
-                var allApps = result.getOrDefault(emptyList())
-                val keyboardApps = getKeyboards(applicationContext)
+                val allApps = result.getOrDefault(emptyList())
+                val scope = QuestBlockScope.fromString(AppBlockerServiceInfo.deepFocus.blockScope)
+                val installedPackages = allApps.map { it.packageName }.toSet()
+                val protectedPackages = SystemSafetyAllowlist.getProtectedPackages(applicationContext) +
+                    AppBlockerServiceInfo.deepFocus.exceptionApps
+                val globalDistractions = userRepository.getBlockedPackages().toSet()
 
-                allApps = allApps.filter {
-                    !AppBlockerServiceInfo.deepFocus.exceptionApps.contains(it.packageName) && !keyboardApps.contains(
-                        it.packageName
-                    ) && it.packageName != "com.alhaq.amniquest"
-                }
+                val computedBlocked = SystemSafetyAllowlist.computeBlockedPackagesForScope(
+                    scope = scope,
+                    globalDistractions = globalDistractions,
+                    customBlockedPackages = AppBlockerServiceInfo.deepFocus.customBlockedPackages,
+                    installedPackages = installedPackages,
+                    protectedPackages = protectedPackages
+                )
 
                 lockedApps.clear()
-                lockedApps.addAll(allApps.map { it.packageName })
-                Log.d("AppBlockerServiceFg", "Turning on FocusMode ${lockedApps.toString()}")
+                lockedApps.addAll(computedBlocked)
+                Log.d("AppBlockerServiceFg", "Turning on FocusMode (scope=${scope.name}): ${lockedApps.size} apps")
                 withContext(Dispatchers.Main) {
                     Toast.makeText(applicationContext, "Deep Focus Activated", Toast.LENGTH_LONG).show()
                 }
@@ -504,6 +520,10 @@ class AppBlockerService : Service() {
                 INTENT_ACTION_START_DEEP_FOCUS -> {
                     AppBlockerServiceInfo.deepFocus.exceptionApps =
                         intent.getStringArrayListExtra("exception")?.toHashSet() ?: hashSetOf()
+                    AppBlockerServiceInfo.deepFocus.blockScope =
+                        intent.getStringExtra("block_scope") ?: QuestBlockScope.ALL_NON_ESSENTIAL.name
+                    AppBlockerServiceInfo.deepFocus.customBlockedPackages =
+                        intent.getStringArrayListExtra("custom_blocked")?.toHashSet() ?: hashSetOf()
                     AppBlockerServiceInfo.deepFocus.isRunning = true
                     AppBlockerServiceInfo.deepFocus.duration = intent.getLongExtra("duration", 0L)
                     startCooldownTimer("deepfocus", AppBlockerServiceInfo.deepFocus.duration)
@@ -517,6 +537,8 @@ class AppBlockerService : Service() {
                     Toast.makeText(applicationContext,"Stopping Deep Focus", Toast.LENGTH_SHORT).show()
                     AppBlockerServiceInfo.deepFocus.isRunning = false
                     AppBlockerServiceInfo.deepFocus.exceptionApps = hashSetOf<String>()
+                    AppBlockerServiceInfo.deepFocus.blockScope = QuestBlockScope.ALL_NON_ESSENTIAL.name
+                    AppBlockerServiceInfo.deepFocus.customBlockedPackages = hashSetOf<String>()
                     AppBlockerServiceInfo.deepFocus.duration = 0
                     loadLockedApps()
                     stopCooldownTimer()

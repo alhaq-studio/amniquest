@@ -1,0 +1,9 @@
+{
+  "content": "I, #{userName}, pledge to complete Mindful Meditation on #{selected_days} until #{auto_destruct} between #{time_range}, starting at #{initialFocusGoal} minutes and increasing by #{incrementFocusGoalBy} minutes up to #{finalFocusGoal} hours. Allowed apps: #{unrestrictedApps}.",
+  "requirements": "A quiet place to sit",
+  "basicQuest": {
+    "title": "Mindful Meditation",
+    "instructions": "Sit comfortably, breathe calmly, and stay present away from distractions.",
+    "integration_id": "DEEP_FOCUS"
+  }
+}

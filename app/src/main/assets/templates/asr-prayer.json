@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Asr Prayer on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Asr Prayer",
+    "instructions": "Take a mindful afternoon pause to complete Asr on time.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      15,
+      18
+    ],
+    "startMinuteOfDay": 900,
+    "endMinuteOfDay": 1080,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Reflect briefly on how your afternoon is going and renew your focus.",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "a prayer mat on the floor",
+      "features": []
+    }
+  }
+}

@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -50,7 +51,7 @@ class OnboardActivity : ComponentActivity() {
 
         enableEdgeToEdge()
 
-        val pitchBlackTheme = PitchBlackTheme()
+        val equippedTheme = resolveEquippedTheme(this)
         setContent {
 
             val context = LocalContext.current
@@ -77,8 +78,8 @@ class OnboardActivity : ComponentActivity() {
             else if (!isTosAccepted.value) RootRoute.TermsScreen.route
             else RootRoute.OnBoard.route
 
-            LauncherTheme(pitchBlackTheme) {
-                Surface {
+            LauncherTheme(equippedTheme) {
+                Surface(color = MaterialTheme.colorScheme.background) {
                     val navController = rememberNavController()
 //
 //                    PetDialog(

@@ -1,0 +1,15 @@
+{
+  "content": "I, #{userName}, pledge to complete Touch Nature on #{selected_days} starting today until #{auto_destruct} between #{time_range}. I will verify completion locally on-device with a photo.",
+  "requirements": "none",
+  "basicQuest": {
+    "title": "Touch Nature",
+    "instructions": "Go outdoors and take a close-up photo of green tree leaves or natural plants.",
+    "integration_id": "AI_SNAP"
+  },
+  "questExtra": {
+    "AiSnap": {
+      "taskDescription": "green tree leaves outdoors",
+      "features": []
+    }
+  }
+}

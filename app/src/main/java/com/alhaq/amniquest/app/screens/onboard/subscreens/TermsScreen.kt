@@ -88,7 +88,7 @@ fun TermsScreen(isTosAccepted: MutableState<Boolean>) {
                 onClick = {
                     context.startActivity(
                         Intent(Intent.ACTION_VIEW).apply {
-                            data = "https://questphone.app/terms".toUri()
+                            data = "https://alhaq.uk/amniquest/terms".toUri()
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK
                         }
                     )

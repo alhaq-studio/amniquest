@@ -82,6 +82,10 @@ fun ExtIntWebview(
                 domStorageEnabled = true
                 loadWithOverviewMode = true
                 useWideViewPort = true
+                @Suppress("DEPRECATION")
+                allowFileAccessFromFileURLs = false
+                @Suppress("DEPRECATION")
+                allowUniversalAccessFromFileURLs = false
             }
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -180,8 +184,8 @@ fun ExtIntWebview(
             }
 
             val json = JSONObject(commonQuestInfo.quest_json)
-            if (json.has("webviewUrl")) {
-                val url = json.getString("webviewUrl")
+            val url = json.optString("webviewUrl").ifBlank { json.optString("url") }
+            if (url.isNotBlank()) {
                 lastUrl = url
                 loadUrl(url)
             }

@@ -1,6 +1,5 @@
 package com.alhaq.amniquest.app.screens.onboard.subscreens
 
-import android.content.Intent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,22 +11,41 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.net.toUri
 import com.alhaq.amniquest.R
+import com.alhaq.amniquest.app.screens.etc.DocumentViewerScreen
 
 @Composable
 fun ShowTutorial() {
-    val context = LocalContext.current
+    var showOfflineGuide by remember { mutableStateOf(false) }
+
+    if (showOfflineGuide) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            OutlinedButton(
+                onClick = { showOfflineGuide = false },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text("Back")
+            }
+            DocumentViewerScreen(url = "asset://docs/guide/GettingStarted.md")
+        }
+        return
+    }
 
     Column(
         modifier = Modifier
@@ -53,8 +71,8 @@ fun ShowTutorial() {
         )
 
         Text(
-            text = "We’ve prepared a quick tutorial to help you get started with AmniQuest.\n\n" +
-                    "It’ll walk you through the basics so you can begin your journey smoothly.",
+            text = "We prepared a built-in offline guide to help you get started with AmniQuest.\n\n" +
+                    "It walks you through quests, on-device AI verification, and distraction blocking.",
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.87f),
             fontSize = 16.sp,
             textAlign = TextAlign.Center,
@@ -65,14 +83,7 @@ fun ShowTutorial() {
         Spacer(modifier = Modifier.height(24.dp))
 
         Button(
-            onClick = {
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW).apply {
-                        data = "https://questphone.app/tutorial".toUri()
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                    }
-                )
-            },
+            onClick = { showOfflineGuide = true },
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -80,7 +91,7 @@ fun ShowTutorial() {
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "Open Tutorial",
+                text = "Open Offline Guide",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium
             )

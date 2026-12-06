@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,27 +17,33 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,8 +52,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -59,10 +64,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import com.alhaq.amniquest.R
 import com.alhaq.amniquest.app.navigation.RootRoute
+import com.alhaq.amniquest.app.theme.LocalIs24HrClock
 import com.alhaq.amniquest.backed.repositories.QuestRepository
 import com.alhaq.amniquest.core.utils.managers.QuestHelper
 import com.alhaq.amniquest.data.CommonQuestInfo
-import com.alhaq.amniquest.core.core.utils.formatHour
 import com.alhaq.amniquest.core.core.utils.getCurrentDate
 import com.alhaq.amniquest.core.core.utils.getCurrentDay
 import javax.inject.Inject
@@ -71,43 +76,56 @@ import javax.inject.Inject
 class AllQuestDialogViewModel @Inject constructor(
     questRepository: QuestRepository,
     application: Application
-) : AndroidViewModel(application){
+) : AndroidViewModel(application) {
 
     val completedQuests = SnapshotStateList<String>()
 
     private val allQuests = MutableStateFlow<List<CommonQuestInfo>>(emptyList())
+    private var onlyHardLockedMode = false
 
-    val questList = MutableStateFlow<List<CommonQuestInfo>>(mutableListOf())
+    val questList = MutableStateFlow<List<CommonQuestInfo>>(emptyList())
     val isLoading = mutableStateOf(true)
 
     init {
         viewModelScope.launch {
             questRepository.getAllQuests().collectLatest { unfiltered ->
                 val todayDay = getCurrentDay()
+                val todayDate = getCurrentDate()
                 val filtered = unfiltered.filter {
                     !it.is_destroyed && it.selected_days.contains(todayDay)
                 }
 
-                allQuests.value = filtered
-                questList.value = filtered
+                val completedIds = filtered
+                    .filter { it.last_completed_on == todayDate }
+                    .map { it.id }
 
                 completedQuests.clear()
-                completedQuests.addAll(
-                    filtered.filter { it.last_completed_on == getCurrentDate() }
-                        .map { it.id }
-                )
+                completedQuests.addAll(completedIds)
 
+                val sorted = QuestHelper.sortQuestsBySchedule(filtered, completedIds.toSet())
+                allQuests.value = sorted
+                applyFilter()
                 isLoading.value = false
             }
         }
     }
 
+    private fun applyFilter() {
+        questList.value = if (onlyHardLockedMode) {
+            allQuests.value.filter { QuestHelper.isHardLockActive(it) }
+        } else {
+            allQuests.value
+        }
+    }
+
     fun showOnlyHardLocked() {
-        questList.value = allQuests.value.filter { it.isHardLock }
+        onlyHardLockedMode = true
+        applyFilter()
     }
 
     fun showAll() {
-        questList.value = allQuests.value
+        onlyHardLockedMode = false
+        applyFilter()
     }
 }
 
@@ -116,15 +134,19 @@ fun AllQuestsDialog(
     rootNavController: NavController?,
     viewModel: AllQuestDialogViewModel = hiltViewModel(),
     onDismiss: () -> Unit,
-    showOnlyHardLockedQuests : Boolean = false
-    ) {
+    showOnlyHardLockedQuests: Boolean = false
+) {
     val completedQuests = viewModel.completedQuests
     val questList by viewModel.questList.collectAsState()
     val isLoading = viewModel.isLoading
+    val is24Hr = LocalIs24HrClock.current
 
-
-    val progress =
-        (completedQuests.size.toFloat() / questList.size.toFloat()).coerceIn(0f, 1f)
+    val completedInList = questList.count { completedQuests.contains(it.id) }
+    val progress = if (questList.isEmpty()) {
+        0f
+    } else {
+        (completedInList.toFloat() / questList.size.toFloat()).coerceIn(0f, 1f)
+    }
 
     LaunchedEffect(showOnlyHardLockedQuests) {
         if (showOnlyHardLockedQuests) {
@@ -145,24 +167,25 @@ fun AllQuestsDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(24.dp)
+                .padding(20.dp)
         ) {
-            // Header with icon and title
+            // Header with icon, title, and quick add action
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(44.dp),
                     shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
                 ) {
                     Icon(
-                        painter = painterResource(com.alhaq.amniquest.R.drawable.ic_quest_deep_focus),
+                        painter = painterResource(R.drawable.ic_quest_deep_focus),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
-                            .padding(12.dp)
+                            .padding(10.dp)
                             .size(24.dp),
                     )
                 }
@@ -171,32 +194,48 @@ fun AllQuestsDialog(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = if(showOnlyHardLockedQuests) "Please perform all your Hard Locked quests first" else "Today's Quests",
-                        style = if(showOnlyHardLockedQuests)MaterialTheme.typography.bodyMedium else MaterialTheme.typography.headlineSmall,
+                        text = if (showOnlyHardLockedQuests) "Complete Active Hard-Locked Quests" else "Today's Quests",
+                        style = if (showOnlyHardLockedQuests) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     if (!isLoading.value && questList.isNotEmpty()) {
                         Text(
-                            text = "${completedQuests.size} of ${questList.size} completed",
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = "$completedInList of ${questList.size} completed",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (!showOnlyHardLockedQuests && rootNavController != null) {
+                    IconButton(
+                        onClick = {
+                            onDismiss()
+                            rootNavController.navigate(RootRoute.SelectTemplates.route)
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Quest",
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Content
             AnimatedContent(
-                targetState = isLoading,
+                targetState = isLoading.value,
                 transitionSpec = {
                     fadeIn(animationSpec = tween(300)) togetherWith
                             fadeOut(animationSpec = tween(300))
                 },
                 label = "loading_content"
             ) { loading ->
-                if (loading.value) {
+                if (loading) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -221,7 +260,6 @@ fun AllQuestsDialog(
                     Column {
                         // Progress indicator
                         if (questList.isNotEmpty()) {
-
                             Column {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -241,7 +279,7 @@ fun AllQuestsDialog(
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
 
                                 LinearProgressIndicator(
                                     progress = { progress },
@@ -254,7 +292,7 @@ fun AllQuestsDialog(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
                         }
 
                         // Quest list
@@ -262,47 +300,92 @@ fun AllQuestsDialog(
                             EmptyQuestState()
                         } else {
                             LazyColumn(
-                                modifier = Modifier.heightIn(max = 400.dp),
+                                modifier = Modifier.heightIn(max = 380.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(
                                     items = questList,
                                     key = { it.id }
                                 ) { baseQuest ->
-                                    val timeRange =
-                                        "${formatHour(baseQuest.time_range[0])} - ${
-                                            formatHour(
-                                                baseQuest.time_range[1]
-                                            )
-                                        } : "
-                                    val prefix =
-                                        if (baseQuest.time_range[0] == 0 && baseQuest.time_range[1] == 24) ""
-                                        else timeRange
-                                    val isFailed = QuestHelper.isTimeOver(baseQuest)
                                     val isCompleted = completedQuests.contains(baseQuest.id)
+                                    val isInRange = QuestHelper.isInTimeRange(baseQuest)
+                                    val isFailed = !isCompleted && QuestHelper.isTimeOver(baseQuest)
+                                    val scheduleText = QuestHelper.formatQuestWindow(baseQuest, is24Hr)
+                                    val statusLabel = when {
+                                        isCompleted -> "Completed"
+                                        isFailed -> "Missed"
+                                        isInRange -> "Active"
+                                        else -> "Upcoming"
+                                    }
 
-                                    Row (verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = if (QuestHelper.Companion.isInTimeRange(baseQuest) && isFailed) baseQuest.title else prefix + baseQuest.title,
-                                            fontWeight = FontWeight.ExtraLight,
-                                            fontSize = 23.sp,
-                                            color = if (isFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                                            textDecoration = if (isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                                            modifier = Modifier.clickable(
-                                                onClick = {
-                                                    onDismiss()
-                                                    rootNavController?.navigate(RootRoute.ViewQuest.route + baseQuest.id)
-                                                },
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = ripple(bounded = false),
-                                            ).weight(1f)
-                                        )
-                                        if (baseQuest.isHardLock) {
-                                            Spacer(Modifier.size(4.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable {
+                                                onDismiss()
+                                                rootNavController?.navigate(RootRoute.ViewQuest.route + baseQuest.id)
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
                                             Icon(
-                                                painter = painterResource(R.drawable.outline_lock_24),
-                                                contentDescription = "Locked Quest"
+                                                imageVector = when {
+                                                    isCompleted -> Icons.Default.CheckCircle
+                                                    isFailed -> Icons.Default.Warning
+                                                    baseQuest.isHardLock -> Icons.Default.Lock
+                                                    else -> Icons.Default.DateRange
+                                                },
+                                                contentDescription = statusLabel,
+                                                tint = when {
+                                                    isCompleted -> MaterialTheme.colorScheme.primary
+                                                    isFailed -> MaterialTheme.colorScheme.error
+                                                    isInRange -> MaterialTheme.colorScheme.primary
+                                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                modifier = Modifier.size(20.dp)
                                             )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = baseQuest.title,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    color = if (isFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                                    textDecoration = if (isCompleted) TextDecoration.LineThrough else TextDecoration.None
+                                                )
+                                                Text(
+                                                    text = "$scheduleText  |  $statusLabel",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    color = if (isFailed) MaterialTheme.colorScheme.error.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (rootNavController != null) {
+                                                IconButton(
+                                                    onClick = {
+                                                        onDismiss()
+                                                        rootNavController.navigate(RootRoute.QuestStats.route + baseQuest.id)
+                                                    },
+                                                    modifier = Modifier.size(36.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Edit,
+                                                        contentDescription = "Edit or view quest stats",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -312,13 +395,25 @@ fun AllQuestsDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             // Action buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                if (!showOnlyHardLockedQuests && rootNavController != null) {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            rootNavController.navigate(RootRoute.ListAllQuest.route)
+                        },
+                        modifier = Modifier.height(40.dp)
+                    ) {
+                        Text("All Quests")
+                    }
+                }
                 FilledTonalButton(
                     onClick = onDismiss,
                     modifier = Modifier.height(40.dp)
@@ -329,6 +424,7 @@ fun AllQuestsDialog(
         }
     }
 }
+
 @Composable
 private fun EmptyQuestState() {
     Column(

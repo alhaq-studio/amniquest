@@ -66,7 +66,7 @@ import com.alhaq.amniquest.core.services.INTENT_ACTION_STOP_DEEP_FOCUS
 import com.alhaq.amniquest.core.utils.managers.QuestHelper
 import com.alhaq.amniquest.data.CommonQuestInfo
 import com.alhaq.amniquest.core.core.utils.VibrationHelper
-import com.alhaq.amniquest.core.core.utils.formatHour
+import com.alhaq.amniquest.app.theme.LocalIs24HrClock
 import com.alhaq.amniquest.core.core.utils.getCurrentDate
 import com.alhaq.amniquest.core.core.utils.managers.sendRefreshRequest
 import com.alhaq.amniquest.data.game.InventoryItem
@@ -260,7 +260,7 @@ fun DeepFocusQuestView(
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
-        containerColor = LocalCustomTheme.current.getRootColorScheme().surface,
+        containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
             Row(
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -358,11 +358,7 @@ fun DeepFocusQuestView(
 
 
                     Text(
-                        text = "Time: ${formatHour(commonQuestInfo.time_range[0])} to ${
-                            formatHour(
-                                commonQuestInfo.time_range[1]
-                            )
-                        }",
+                        text = "Time: ${QuestHelper.formatQuestWindow(commonQuestInfo, LocalIs24HrClock.current)}",
                         style = MaterialTheme.typography.bodyLarge
                     )
                     // Show remaining time

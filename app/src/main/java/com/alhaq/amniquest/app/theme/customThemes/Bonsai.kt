@@ -9,34 +9,56 @@ import com.alhaq.amniquest.app.screens.theme_animations.bonsai.BonsaiTree
 import com.alhaq.amniquest.app.screens.theme_animations.bonsai.RandomBonsaiTree
 import com.alhaq.amniquest.app.theme.data.CustomColor
 
-class BonsaiTheme(): BaseTheme {
+class BonsaiTheme : BaseTheme {
+    override val isLightTheme: Boolean
+        get() = true
+
     override fun getRootColorScheme(): ColorScheme {
         return lightColorScheme(
-            primary = Color(0xFF3A7D44),       // Deep bonsai green
-            onPrimary = Color(0xFFEFFAE3),     // Light foliage highlight
+            primary = Color(0xFF2F6F3A),
+            onPrimary = Color(0xFFF5FBF2),
+            primaryContainer = Color(0xFFCDE5C7),
+            onPrimaryContainer = Color(0xFF16381C),
 
-            secondary = Color(0xFF6E8B3D),     // Olive leaf tone
-            onSecondary = Color(0xFFF4F8EB),   // Pale greenish background
+            secondary = Color(0xFF5D7A38),
+            onSecondary = Color(0xFFF7FAF2),
+            secondaryContainer = Color(0xFFDAE6C8),
+            onSecondaryContainer = Color(0xFF253615),
 
-            tertiary = Color(0xFFB8C99D),      // Soft moss green
-            onTertiary = Color(0xFF2F3D1F),    // Dark earthy contrast
+            tertiary = Color(0xFF4A7260),
+            onTertiary = Color(0xFFF2FAF6),
+            tertiaryContainer = Color(0xFFCDE2D8),
+            onTertiaryContainer = Color(0xFF17362A),
 
-            background = Color(0xFFF9F9F6),    // Subtle parchment beige (bonsai soil/scroll vibe)
-            onBackground = Color(0xFF2A2A2A),  // Neutral dark trunk color
+            background = Color(0xFFF8F8F4),
+            onBackground = Color(0xFF232B21),
 
-            surface = Color(0xFFE6F2DA),       // Gentle pale green surface
-            onSurface = Color(0xFF314029),     // Rich bark-like text
-            surfaceVariant = Color(0xFFDDE8CE), // Muted foliage wash
+            surface = Color(0xFFF1F4EC),
+            onSurface = Color(0xFF253123),
+            surfaceVariant = Color(0xFFDFE7D6),
+            onSurfaceVariant = Color(0xFF53634E),
 
-            error = Color(0xFFD96E6E),         // Muted clay red error
-            onError = Color.White
+            surfaceContainerLowest = Color(0xFFFFFFFF),
+            surfaceContainerLow = Color(0xFFF2F5ED),
+            surfaceContainer = Color(0xFFEAF0E3),
+            surfaceContainerHigh = Color(0xFFE0E8D7),
+            surfaceContainerHighest = Color(0xFFD5E0CA),
+
+            outline = Color(0xFF7D8C76),
+            outlineVariant = Color(0xFFC5D2BC),
+
+            error = Color(0xFFC64B4B),
+            onError = Color(0xFFFFFFFF),
+            errorContainer = Color(0xFFF9DADA),
+            onErrorContainer = Color(0xFF5B1717)
         )
     }
 
     override fun getExtraColorScheme(): CustomColor {
         return CustomColor(
-            toolBoxContainer = Color(0xFF2F3D1F).copy(alpha = 0.3f), // Bonsai shadowed green
-            heatMapCells = Color(0xFF3A7D44)                         // Deep bonsai green
+            toolBoxContainer = Color(0xFF2F3D1F).copy(alpha = 0.25f),
+            heatMapCells = Color(0xFF2F6F3A),
+            dialogText = Color(0xFF253123)
         )
     }
 
@@ -49,7 +71,7 @@ class BonsaiTheme(): BaseTheme {
     override fun DeepFocusThemeObjects(
         innerPadding: PaddingValues,
         progress: Float,
-        uniqueIdentifier:String
+        uniqueIdentifier: String
     ) {
         RandomBonsaiTree(progress, innerPadding = innerPadding, seedKey = uniqueIdentifier)
     }
@@ -57,9 +79,9 @@ class BonsaiTheme(): BaseTheme {
     override val name: String
         get() = "Bonsai"
     override val description: String
-        get() = "盆栽 – A small tree, a vast universe"
+        get() = "A small tree, a vast universe"
     override val expandQuestsText: String
-        get() = "↟↟↟↟↟↟↟"
+        get() = "^ ^ ^ ^ ^ ^ ^"
     override val docLink: String?
-        get() = "https://raw.githubusercontent.com/QuestPhone/docs/main/theme/bonsai/bonsai.md"
+        get() = "asset://docs/theme/bonsai.md"
 }

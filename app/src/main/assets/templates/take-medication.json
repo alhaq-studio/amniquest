@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Take Medication / Vitamins on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Take Medication / Vitamins",
+    "instructions": "Take your daily medication or vitamins within your scheduled window.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      7,
+      10
+    ],
+    "startMinuteOfDay": 420,
+    "endMinuteOfDay": 600,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Log any quick health or energy note for today.",
+      "minWordCount": 5
+    },
+    "AiSnap": {
+      "taskDescription": "a glass of water on a table",
+      "features": []
+    }
+  }
+}

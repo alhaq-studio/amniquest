@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Daily Qur'an Reading on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "Physical Mushaf or audio/text",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Daily Qur'an Reading",
+    "instructions": "Read your daily portion of the Qur'an with reflection. Optionally attach a Timed Focus Lock.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      0,
+      24
+    ],
+    "startMinuteOfDay": 0,
+    "endMinuteOfDay": 1440,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Which surah or ayah stood out to you today, and how will you apply it?",
+      "minWordCount": 15
+    },
+    "AiSnap": {
+      "taskDescription": "an open book with printed pages",
+      "features": []
+    }
+  }
+}

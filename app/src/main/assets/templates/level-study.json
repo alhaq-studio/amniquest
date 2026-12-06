@@ -1,0 +1,9 @@
+{
+  "content": "I, #{userName}, pledge to complete Study Focus on #{selected_days} until #{auto_destruct} between #{time_range}, starting at #{initialFocusGoal} minutes and increasing by #{incrementFocusGoalBy} minutes up to #{finalFocusGoal} hours. Allowed apps: #{unrestrictedApps}.",
+  "requirements": "A quiet space and study materials",
+  "basicQuest": {
+    "title": "Study Focus",
+    "instructions": "Stay focused on your study materials. All distracting apps stay blocked except your whitelisted tools.",
+    "integration_id": "DEEP_FOCUS"
+  }
+}

@@ -170,13 +170,35 @@ fun DayOfWeek.toJavaDayOfWeek(): java.time.DayOfWeek {
 }
 
 
-fun formatHour(hour: Int): String {
-    return when (hour) {
-        0 -> "12 AM"
-        12 -> "12 PM"
-        24 -> "End Of Day"
-        in 1..11 -> "$hour AM"
-        else -> "${hour - 12} PM"
+fun formatHour(
+    hour: Int,
+    is24Hr: Boolean = false,
+    compactEndOfDay: Boolean = false
+): String {
+    return if (is24Hr) {
+        when (hour) {
+            0 -> "00:00"
+            24 -> if (compactEndOfDay) "24:00" else "End of Day (24:00)"
+            in 1..23 -> String.format(Locale.US, "%02d:00", hour)
+            else -> String.format(Locale.US, "%02d:00", ((hour % 24) + 24) % 24)
+        }
+    } else {
+        when (hour) {
+            0 -> "12 AM"
+            12 -> "12 PM"
+            24 -> if (compactEndOfDay) "12 AM" else "End Of Day"
+            in 1..11 -> "$hour AM"
+            in 13..23 -> "${hour - 12} PM"
+            else -> {
+                val normalized = ((hour % 24) + 24) % 24
+                when (normalized) {
+                    0 -> "12 AM"
+                    12 -> "12 PM"
+                    in 1..11 -> "$normalized AM"
+                    else -> "${normalized - 12} PM"
+                }
+            }
+        }
     }
 }
 fun getAllDatesBetween(startDate: Date, endDate: Date): List<Date> {
@@ -275,8 +297,9 @@ fun unixToReadable(unixTime: Long, inMillis: Boolean = false, pattern: String = 
 }
 
 fun readableTimeRange(range: List<Int>): String {
+    if (range.size < 2) return "entire day"
     val (start, end) = range
-    fun formatHour(h: Int) = when (h % 24) {
+    fun formatHourLower(h: Int) = when (h % 24) {
         0 -> "12 am"
         12 -> "12 pm"
         in 1..11 -> "$h am"
@@ -285,8 +308,51 @@ fun readableTimeRange(range: List<Int>): String {
 
     return when {
         start == 0 && end == 24 -> "entire day"
-        start == end -> "at ${formatHour(start)}"
-        else -> "${formatHour(start)} to ${formatHour(end)}"
+        start == end -> "at ${formatHourLower(start)}"
+        else -> "${formatHourLower(start)} to ${formatHourLower(end)}"
     }
+}
 
+fun readableTimeRange(range: List<Int>, is24Hr: Boolean): String {
+    if (range.size < 2) return "Full Day"
+    val (start, end) = range
+    return readableMinuteRange(start * 60, end * 60, is24Hr)
+}
+
+fun formatMinuteOfDay(
+    minuteOfDay: Int,
+    is24Hr: Boolean = false,
+    compactEndOfDay: Boolean = false
+): String {
+    if (minuteOfDay == 1440) {
+        return if (is24Hr) {
+            if (compactEndOfDay) "24:00" else "End Of Day (24:00)"
+        } else {
+            if (compactEndOfDay) "12:00 AM" else "End Of Day"
+        }
+    }
+    val normalized = ((minuteOfDay % 1440) + 1440) % 1440
+    val hour = normalized / 60
+    val minute = normalized % 60
+    return if (is24Hr) {
+        String.format(Locale.US, "%02d:%02d", hour, minute)
+    } else {
+        val period = if (hour < 12) "AM" else "PM"
+        val displayHour = when {
+            hour == 0 -> 12
+            hour > 12 -> hour - 12
+            else -> hour
+        }
+        if (minute == 0) "$displayHour $period"
+        else String.format(Locale.US, "%d:%02d %s", displayHour, minute, period)
+    }
+}
+
+fun readableMinuteRange(startMinute: Int, endMinute: Int, is24Hr: Boolean): String {
+    return when {
+        startMinute == 0 && endMinute == 1440 -> "Full Day"
+        startMinute == endMinute -> "at ${formatMinuteOfDay(startMinute, is24Hr, compactEndOfDay = true)}"
+        startMinute > endMinute -> "${formatMinuteOfDay(startMinute, is24Hr, compactEndOfDay = true)} - ${formatMinuteOfDay(endMinute, is24Hr, compactEndOfDay = true)} (Next Day)"
+        else -> "${formatMinuteOfDay(startMinute, is24Hr, compactEndOfDay = true)} - ${formatMinuteOfDay(endMinute, is24Hr, compactEndOfDay = true)}"
+    }
 }

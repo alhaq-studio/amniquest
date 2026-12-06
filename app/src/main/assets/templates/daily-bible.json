@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Daily Bible Reading on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "Physical Bible or reading plan",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Daily Bible Reading",
+    "instructions": "Read your planned Scripture passage for today.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      0,
+      24
+    ],
+    "startMinuteOfDay": 0,
+    "endMinuteOfDay": 1440,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Which verse or passage stood out to you today, and why?",
+      "minWordCount": 15
+    },
+    "AiSnap": {
+      "taskDescription": "an open book with printed pages",
+      "features": []
+    }
+  }
+}

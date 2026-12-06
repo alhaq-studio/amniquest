@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Tahajjud (Night Prayer) on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Tahajjud (Night Prayer)",
+    "instructions": "Wake in the last third of the night for quiet voluntary prayer and supplication.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      2,
+      5
+    ],
+    "startMinuteOfDay": 120,
+    "endMinuteOfDay": 300,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Write a quiet personal du'a or reflection from your night prayer.",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "a prayer mat on the floor",
+      "features": []
+    }
+  }
+}

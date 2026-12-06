@@ -56,17 +56,17 @@ class HomeScreenViewModel @Inject constructor(
     val shortcuts = mutableStateListOf<String>()
     val tempShortcuts = mutableStateListOf<String>()
 
-    private val _time = mutableStateOf(getCurrentTime12Hr())
+    private val _time = mutableStateOf(
+        if (userRepository.customizationInfoState.value.is24Hr) getCurrentTime24Hr() else getCurrentTime12Hr()
+    )
     val time = _time
 
-    private var is12HourClock = true
     private val shortcutsSp =
         application.applicationContext.getSharedPreferences("shortcuts", MODE_PRIVATE)
 
 
     val showDonationsDialog = MutableStateFlow(false)
     val donationSp = application.getSharedPreferences("shows", MODE_PRIVATE)
-    val sp = application.getSharedPreferences("timeFormat", MODE_PRIVATE)
 
     val customizationInfo = mutableStateOf(userRepository.customizationInfoState.value)
 
@@ -79,7 +79,6 @@ class HomeScreenViewModel @Inject constructor(
         viewModelScope.launch {
             loadSavedConfigs()
             // Keep updating time every minute
-            is12HourClock = sp.getBoolean("12hr", !userRepository.userInfo.customization_info.is24Hr)
             while (true) {
                 reloadTime()
                 val delayMillis = 60_000 - (System.currentTimeMillis() % 60_000)
@@ -89,7 +88,6 @@ class HomeScreenViewModel @Inject constructor(
         viewModelScope.launch {
             userRepository.customizationInfoState.collect { info ->
                 customizationInfo.value = info
-                is12HourClock = !info.is24Hr
                 reloadTime()
             }
         }
@@ -125,18 +123,18 @@ class HomeScreenViewModel @Inject constructor(
     }
 
     fun toggleTimeCLock() {
-        is12HourClock = !is12HourClock
-        sp.edit(commit = true) { putBoolean("12hr", is12HourClock) }
-        userRepository.setIs24Hr(!is12HourClock)
+        val nextIs24Hr = !userRepository.customizationInfoState.value.is24Hr
+        userRepository.setIs24Hr(nextIs24Hr)
         customizationInfo.value = userRepository.customizationInfoState.value
         reloadTime()
     }
 
     private fun reloadTime() {
-        if (is12HourClock) {
-            _time.value = getCurrentTime12Hr()
+        val is24Hr = userRepository.customizationInfoState.value.is24Hr
+        _time.value = if (is24Hr) {
+            getCurrentTime24Hr()
         } else {
-            _time.value = getCurrentTime24Hr()
+            getCurrentTime12Hr()
         }
     }
 
@@ -149,7 +147,6 @@ class HomeScreenViewModel @Inject constructor(
         userRepository.userInfo.customization_info = copied.deepCopy()
         userRepository.saveUserInfo()
         customizationInfo.value = copied
-        is12HourClock = !copied.is24Hr
         reloadTime()
     }
 
@@ -166,23 +163,18 @@ class HomeScreenViewModel @Inject constructor(
                     quest.selected_days.any { it == today }
         }
 
-        // Step 2: split into completed & uncompleted
+        // Step 2: collect completed IDs & sort by schedule (time-windowed first, by start time, then full-day)
         val completedIds = filtered
             .filter { quest ->
                 quest.last_completed_on == todayDate
             }
             .map { it.id }
 
-        val uncompleted = filtered.filterNot { it.id in completedIds }.sortedWith(
-            compareByDescending<CommonQuestInfo> { QuestHelper.isInTimeRange(it) }
-                .thenBy { it.title.lowercase() } )
-        val completed = filtered.filter { it.id in completedIds }
-
-        // Step 3: sort — uncompleted first, then completed
-        val merged = (uncompleted + completed)
+        val merged = QuestHelper.sortQuestsBySchedule(filtered, completedIds.toSet())
+        val completedCount = completedIds.size
 
         // Step 4: handle streak continuation
-        if (completed.size == filtered.size && filtered.isNotEmpty()) {
+        if (completedCount == filtered.size && filtered.isNotEmpty()) {
             if (userRepository.continueStreak()) {
                 showStreakUpDialog()
             }

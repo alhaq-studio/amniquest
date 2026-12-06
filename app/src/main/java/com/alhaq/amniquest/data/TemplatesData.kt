@@ -7,6 +7,7 @@ import com.alhaq.amniquest.data.quest.ai.snap.AiSnap
 import com.alhaq.amniquest.data.quest.focus.DeepFocus
 import com.alhaq.amniquest.data.quest.health.HealthQuest
 import com.alhaq.amniquest.data.quest.shield.AmniShieldQuestConfig
+import com.alhaq.amniquest.data.quest.writing.WritingReflectionConfig
 
 @Serializable
 data class Template(
@@ -18,7 +19,8 @@ data class Template(
     val category: String,
     val id: String,
     val setupLink:String? = null,
-    val isFeatured: Boolean? = false
+    val isFeatured: Boolean? = false,
+    val selectableVerification: Boolean = false
 )
 
 @Serializable
@@ -28,7 +30,8 @@ data class TemplateContent(
     val questExtraVariableDeclaration: MutableList<VariableName> = mutableListOf(),
     val requirements: String,
     val basicQuest: CommonQuestInfo = CommonQuestInfo(),
-    val questExtra: AllQuestsWrapper = AllQuestsWrapper()
+    val questExtra: AllQuestsWrapper = AllQuestsWrapper(),
+    val selectableVerification: Boolean = false
 )
 
 @Serializable
@@ -41,6 +44,7 @@ enum class VariableName(val types: VariableType,val default: String,val label : 
     selected_days(VariableType.daysOfWeek,json.encodeToString(DayOfWeek.entries.toSet()),"Which Days?"),
     auto_destruct(VariableType.date,"9999-06-21","End Date"),
     time_range(VariableType.timeRange,"[0,24]", "Time Range"),
+    questTitle(VariableType.text, "", "Quest Title"),
 
     //AiSnap Vars
     feature1(VariableType.text, "", "Feature",{ wrapper, values,name ->
@@ -55,7 +59,32 @@ enum class VariableName(val types: VariableType,val default: String,val label : 
         }
         wrapper
     }),
-    taskDescription(VariableType.text,"","Task Description"),
+    taskDescription(VariableType.text,"","Photo Target",{ wrapper, values, name ->
+        val desc = values[name]
+        if (!desc.isNullOrBlank() && desc != "Not set") {
+            wrapper.copy(AiSnap = wrapper.AiSnap.copy(taskDescription = desc))
+        } else {
+            wrapper
+        }
+    }),
+
+    // Writing Reflection vars
+    reflectionPrompt(VariableType.text, "", "Reflection Prompt", { wrapper, values, name ->
+        val p = values[name]
+        if (!p.isNullOrBlank() && p != "Not set") {
+            wrapper.copy(WritingReflection = wrapper.WritingReflection.copy(prompt = p))
+        } else {
+            wrapper
+        }
+    }),
+    minWordCount(VariableType.number, "15", "Minimum Words", { wrapper, values, name ->
+        val count = values[name]?.toIntOrNull()?.coerceIn(1, 500)
+        if (count != null) {
+            wrapper.copy(WritingReflection = wrapper.WritingReflection.copy(minWordCount = count))
+        } else {
+            wrapper
+        }
+    }),
 
     //Deep Focus vars
     initialFocusGoal(VariableType.number,"0","Initial Goal in Minutes",{ wrapper,values,name ->
@@ -132,6 +161,7 @@ data class AllQuestsWrapper(
     val DeepFocus: DeepFocus = DeepFocus(),
     val HealthConnect: HealthQuest = HealthQuest(),
     val AmniShield: AmniShieldQuestConfig = AmniShieldQuestConfig(),
+    val WritingReflection: WritingReflectionConfig = WritingReflectionConfig()
 ) {
     fun getQuestJson(type: IntegrationId):String{
         return when(type){
@@ -147,6 +177,10 @@ data class AllQuestsWrapper(
                 "{}"
             }
 
+            IntegrationId.WRITING_REFLECTION -> {
+                json.encodeToString<WritingReflectionConfig>(this.WritingReflection)
+            }
+
             IntegrationId.EXTERNAL_INTEGRATION,
             IntegrationId.AI_SNAP -> {
                 json.encodeToString<AiSnap>(this.AiSnap)
@@ -156,6 +190,5 @@ data class AllQuestsWrapper(
                 json.encodeToString<AmniShieldQuestConfig>(this.AmniShield)
             }
         }
-        return "{}"
     }
 }

@@ -1,0 +1,15 @@
+{
+  "content": "I, #{userName}, pledge to complete Spot Cloud on #{selected_days} starting today until #{auto_destruct} between #{time_range}. I will verify completion locally on-device with a photo.",
+  "requirements": "none",
+  "basicQuest": {
+    "title": "Spot Cloud",
+    "instructions": "Step outside, look up, and take a clear photo of clouds in the sky.",
+    "integration_id": "AI_SNAP"
+  },
+  "questExtra": {
+    "AiSnap": {
+      "taskDescription": "white clouds in a blue sky",
+      "features": []
+    }
+  }
+}

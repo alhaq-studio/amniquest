@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.navigation.NavController
+import com.alhaq.amniquest.app.screens.components.AmniTopBar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,21 +47,13 @@ fun SetCoinRewardRatio(navController: NavController? = null) {
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text("Coin-Reward Ratio", style = MaterialTheme.typography.headlineSmall)
-                },
-                navigationIcon = {
-                    if (navController != null) {
-                        IconButton(onClick = { navController.navigateUp() }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back"
-                            )
-                        }
-                    }
-                }
+            AmniTopBar(
+                title = "Coin-Reward Ratio",
+                onBack = if (navController != null) {
+                    { navController.navigateUp() }
+                } else null
             )
         }
     ) { innerPadding ->

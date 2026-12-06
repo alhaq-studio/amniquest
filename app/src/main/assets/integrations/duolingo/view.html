@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Duolingo Verification</title>
+  <style>
+    :root { --bg: #0f1115; --surface: #1a1d24; --text: #f3f4f6; --muted: #9ca3af; --primary: #58cc02; --on-primary: #0b1404; --error: #ef4444; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    .card { background: var(--surface); border-radius: 16px; padding: 18px; }
+    h2 { margin: 0 0 4px; font-size: 20px; }
+    .meta { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+    .tile { background: #131720; border-radius: 12px; padding: 12px; text-align: center; }
+    .tile-val { font-size: 22px; font-weight: 800; color: var(--primary); }
+    .tile-lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; margin-top: 4px; }
+    .courses { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+    .chip { background: #232834; color: var(--text); font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 999px; }
+    .status { padding: 12px; border-radius: 10px; background: #131720; font-size: 14px; line-height: 1.45; }
+    .status.error { color: var(--error); }
+    .status.ok { color: var(--primary); font-weight: 600; }
+    .actions { display: flex; gap: 10px; margin-top: 16px; }
+    button { flex: 1; padding: 12px; border-radius: 10px; border: none; font-weight: 700; font-size: 14px; cursor: pointer; }
+    .primary { background: var(--primary); color: var(--on-primary); }
+    .secondary { background: #262c38; color: var(--text); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 id="userTitle">Duolingo Lesson</h2>
+    <div class="meta" id="metaLine">Loading profile...</div>
+    <div class="grid">
+      <div class="tile">
+        <div class="tile-val" id="streakVal">-</div>
+        <div class="tile-lbl">Day Streak</div>
+      </div>
+      <div class="tile">
+        <div class="tile-val" id="xpVal">-</div>
+        <div class="tile-lbl">Total XP</div>
+      </div>
+    </div>
+    <div class="courses" id="coursesList"></div>
+    <div class="status" id="statusBox">Fetching Duolingo profile...</div>
+    <div class="actions">
+      <button class="secondary" id="openDuoBtn" type="button">Open Duolingo</button>
+      <button class="primary" id="refreshBtn" type="button">Check Completion</button>
+    </div>
+  </div>
+
+  <script>
+    let questUsername = '';
+    let isFreshButtonCheck = false;
+
+    function applyTheme(theme) {
+      if (!theme) return;
+      const r = document.documentElement.style;
+      if (theme.background) r.setProperty('--bg', theme.background);
+      if (theme.surface) r.setProperty('--surface', theme.surface);
+      if (theme.onSurface) r.setProperty('--text', theme.onSurface);
+      if (theme.primary) r.setProperty('--primary', theme.primary);
+      if (theme.onPrimary) r.setProperty('--on-primary', theme.onPrimary);
+      if (theme.error) r.setProperty('--error', theme.error);
+    }
+
+    function localDateIso(d) {
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      return yyyy + '-' + mm + '-' + dd;
+    }
+
+    function setStatus(msg, cls) {
+      const box = document.getElementById('statusBox');
+      box.textContent = msg;
+      box.className = 'status' + (cls ? ' ' + cls : '');
+    }
+
+    function renderProfile(user) {
+      document.getElementById('userTitle').textContent = '@' + (user.username || questUsername);
+      const streak = (user.streakData && user.streakData.currentStreak && user.streakData.currentStreak.length)
+        || (user.streakData && user.streakData.length)
+        || user.streak || 0;
+      document.getElementById('streakVal').textContent = String(streak);
+      document.getElementById('xpVal').textContent = String(user.totalXp || 0);
+
+      const joined = user.creationDate
+        ? ('Joined ' + new Date(user.creationDate * 1000).toLocaleString(undefined, { month: 'short', year: 'numeric' }))
+        : '';
+      const storageKey = 'amniquest_duo_tracker_' + (user.username || questUsername);
+      let stored = null;
+      try { stored = JSON.parse(localStorage.getItem(storageKey) || 'null'); } catch (_) {}
+      const updated = stored && stored.lastCheckTime
+        ? ('Last checked: ' + new Date(stored.lastCheckTime).toLocaleTimeString())
+        : '';
+      document.getElementById('metaLine').textContent = [joined, updated].filter(Boolean).join('  |  ') || 'Duolingo Profile';
+
+      const coursesEl = document.getElementById('coursesList');
+      coursesEl.innerHTML = '';
+      (user.courses || []).slice(0, 6).forEach(function (c) {
+        const chip = document.createElement('div');
+        chip.className = 'chip';
+        chip.textContent = c.title || c.learningLanguage || 'Course';
+        coursesEl.appendChild(chip);
+      });
+    }
+
+    function loadDuolingoProfile(username, forceFresh) {
+      if (!username || !window.WebAppInterface) return;
+      isFreshButtonCheck = !!forceFresh;
+
+      const cacheKey = 'amniquest_duo_cache_' + username;
+      if (!forceFresh) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+          if (cached && cached.user && (Date.now() - cached.timestamp) < 3600000) {
+            renderProfile(cached.user);
+            const storageKey = 'amniquest_duo_tracker_' + username;
+            const stored = JSON.parse(localStorage.getItem(storageKey) || 'null');
+            const todayKey = new Date().toDateString();
+            if (stored && Array.isArray(stored.completedDates) && stored.completedDates.indexOf(todayKey) !== -1) {
+              setStatus('Quest completed today.', 'ok');
+            } else {
+              setStatus('Loaded cached profile. Complete a lesson in Duolingo, then tap Check Completion.', '');
+            }
+            return;
+          }
+        } catch (_) {}
+      }
+
+      setStatus('Checking Duolingo profile...', '');
+      const url = 'https://www.duolingo.com/2017-06-30/users?username=' + encodeURIComponent(username);
+      const headers = JSON.stringify({
+        'Accept': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36'
+      });
+      window.WebAppInterface.fetchDataWithoutCorsAsync(url, headers, 'handleDuolingoResponse');
+    }
+
+    function handleDuolingoResponse(responseText) {
+      try {
+        const data = JSON.parse(responseText);
+        if (data && data.error) {
+          const code = data.status || data.error;
+          setStatus('Duolingo request failed (' + code + '). Duolingo may be temporarily throttling; please retry shortly.', 'error');
+          return;
+        }
+        if (!data || !Array.isArray(data.users) || data.users.length === 0) {
+          setStatus('Duolingo account @' + questUsername + ' not found or private.', 'error');
+          return;
+        }
+
+        const user = data.users[0];
+        const apiCurrentStreak = (user.streakData && user.streakData.currentStreak && user.streakData.currentStreak.length)
+          || (user.streakData && user.streakData.length)
+          || user.streak || 0;
+
+        const apiEndDate = (user.streakData && user.streakData.currentStreak && user.streakData.currentStreak.endDate) || null;
+        const todayIsoLocal = localDateIso(new Date());
+        const todayIsoUtc = new Date().toISOString().slice(0, 10);
+        const isCurrentStreakToday = apiEndDate !== null && (apiEndDate === todayIsoLocal || apiEndDate === todayIsoUtc) && apiCurrentStreak > 0;
+
+        const storageKey = 'amniquest_duo_tracker_' + (user.username || questUsername);
+        let stored = null;
+        try { stored = JSON.parse(localStorage.getItem(storageKey) || 'null'); } catch (_) {}
+
+        const todayKey = new Date().toDateString();
+        const nowIso = new Date().toISOString();
+
+        if (!stored) {
+          stored = {
+            lastKnownStreak: apiCurrentStreak,
+            lastCheckDate: todayKey,
+            lastCheckTime: nowIso,
+            completedDates: isCurrentStreakToday ? [todayKey] : []
+          };
+          localStorage.setItem(storageKey, JSON.stringify(stored));
+          if (isCurrentStreakToday) {
+            setStatus('Lesson verified for today! Streak: ' + apiCurrentStreak + ' days.', 'ok');
+            if (window.WebAppInterface && !window.WebAppInterface.isQuestCompleted()) {
+              window.WebAppInterface.onQuestCompleted();
+            }
+          } else {
+            setStatus('Complete a lesson in Duolingo today, then tap Check Completion.', '');
+          }
+        } else {
+          if (stored.lastCheckDate !== todayKey) {
+            stored.lastKnownStreak = apiCurrentStreak;
+            stored.lastCheckDate = todayKey;
+            stored.lastCheckTime = nowIso;
+          }
+          if (apiCurrentStreak < stored.lastKnownStreak) {
+            const idx = Array.isArray(stored.completedDates) ? stored.completedDates.indexOf(todayKey) : -1;
+            if (idx >= 0 && apiCurrentStreak === 0) {
+              stored.completedDates.splice(idx, 1);
+            }
+            stored.lastKnownStreak = apiCurrentStreak;
+          }
+
+          const alreadyCompleted = Array.isArray(stored.completedDates) && stored.completedDates.indexOf(todayKey) !== -1;
+          const streakIncreased = apiCurrentStreak > stored.lastKnownStreak;
+
+          if (alreadyCompleted) {
+            setStatus('Quest already completed today! Streak: ' + apiCurrentStreak + ' days.', 'ok');
+          } else if (streakIncreased || isCurrentStreakToday) {
+            stored.completedDates = Array.isArray(stored.completedDates) ? stored.completedDates : [];
+            stored.completedDates.push(todayKey);
+            stored.lastKnownStreak = apiCurrentStreak;
+            stored.lastCheckTime = nowIso;
+            setStatus('Lesson verified! Streak: ' + apiCurrentStreak + ' days.', 'ok');
+            if (window.WebAppInterface && !window.WebAppInterface.isQuestCompleted()) {
+              window.WebAppInterface.onQuestCompleted();
+            }
+          } else {
+            stored.lastCheckTime = nowIso;
+            setStatus('No new lesson detected for today yet. Complete a lesson in Duolingo, then tap Check Completion.', '');
+          }
+          localStorage.setItem(storageKey, JSON.stringify(stored));
+        }
+
+        const cacheKey = 'amniquest_duo_cache_' + (user.username || questUsername);
+        localStorage.setItem(cacheKey, JSON.stringify({ user: user, timestamp: Date.now() }));
+        renderProfile(user);
+      } catch (e) {
+        setStatus('Failed to parse Duolingo response. Please try again.', 'error');
+      }
+    }
+
+    function injectData(data) {
+      try {
+        let parsed = data;
+        if (typeof parsed === 'string') {
+          parsed = JSON.parse(parsed);
+          if (typeof parsed === 'string') parsed = JSON.parse(parsed);
+        }
+        questUsername = (parsed && parsed.username ? parsed.username : '').trim();
+        if (!questUsername) {
+          setStatus('No Duolingo username configured for this quest.', 'error');
+          return;
+        }
+        loadDuolingoProfile(questUsername, false);
+      } catch (e) {
+        setStatus('Invalid quest configuration.', 'error');
+      }
+    }
+
+    document.getElementById('refreshBtn').addEventListener('click', function () {
+      loadDuolingoProfile(questUsername, true);
+    });
+    document.getElementById('openDuoBtn').addEventListener('click', function () {
+      if (window.WebAppInterface) {
+        window.WebAppInterface.openApp('com.duolingo');
+      }
+    });
+  </script>
+</body>
+</html>

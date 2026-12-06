@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Maariv (Evening Prayer) on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "Siddur (optional)",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Maariv (Evening Prayer)",
+    "instructions": "Complete Maariv after nightfall.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      19,
+      24
+    ],
+    "startMinuteOfDay": 1140,
+    "endMinuteOfDay": 1440,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Reflect briefly on one meaningful moment from your day after Maariv.",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "an open book with printed pages",
+      "features": []
+    }
+  }
+}

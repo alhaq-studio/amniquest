@@ -275,7 +275,8 @@ fun AiEvaluationScreen(
                                 val settingsSp = remember {
                                     context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
                                 }
-                                val initialEngine = settingsSp.getString("validation_engine", "cloud") ?: "cloud"
+                                val rawEngine = settingsSp.getString("validation_engine", "local") ?: "local"
+                                val initialEngine = if (rawEngine == "gemini_api") "gemini_api" else "local"
                                 val storedApiKey = settingsSp.getString("gemini_api_key", "") ?: ""
 
                                 var selectedEngine by remember { mutableStateOf(initialEngine) }
@@ -311,7 +312,8 @@ fun AiEvaluationScreen(
                                     }
                                     val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
                                         if (key == "validation_engine") {
-                                            selectedEngine = prefs.getString("validation_engine", "cloud") ?: "cloud"
+                                            val updated = prefs.getString("validation_engine", "local") ?: "local"
+                                            selectedEngine = if (updated == "gemini_api") "gemini_api" else "local"
                                             localModelState = computeLocalModelState()
                                         }
                                     }
@@ -370,9 +372,8 @@ fun AiEvaluationScreen(
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 val engines = listOf(
-                                    "cloud" to "AmniQuest Cloud Server",
-                                    "gemini_api" to "Private Gemini API Key",
-                                    "local" to "Local On-Device AI"
+                                    "local" to "Local On-Device AI (Default)",
+                                    "gemini_api" to "Private Gemini API Key"
                                 )
 
                                 Column(Modifier.selectableGroup()) {
@@ -810,5 +811,25 @@ private fun DiagnosticLine(label: String, value: String) {
 }
 
 fun getBitmapFromPath(path: String): Bitmap? {
-    return BitmapFactory.decodeFile(path)
+    val rawBitmap = BitmapFactory.decodeFile(path) ?: return null
+    val degrees = try {
+        when (android.media.ExifInterface(path).getAttributeInt(
+            android.media.ExifInterface.TAG_ORIENTATION,
+            android.media.ExifInterface.ORIENTATION_NORMAL
+        )) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+    } catch (_: Exception) {
+        0f
+    }
+    if (degrees == 0f) return rawBitmap
+    val matrix = android.graphics.Matrix().apply { postRotate(degrees) }
+    val rotated = Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
+    if (rotated != rawBitmap && !rawBitmap.isRecycled) {
+        rawBitmap.recycle()
+    }
+    return rotated
 }

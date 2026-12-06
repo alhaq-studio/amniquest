@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Gratitude Journal on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Gratitude Journal",
+    "instructions": "Write three specific things you are grateful for today. Entries stay strictly on-device.",
+    "integration_id": "WRITING_REFLECTION",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      0,
+      24
+    ],
+    "startMinuteOfDay": 0,
+    "endMinuteOfDay": 1440,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "List 3 specific things you are grateful for today and why they mattered.",
+      "minWordCount": 15
+    },
+    "AiSnap": {
+      "taskDescription": "an open notebook with handwriting",
+      "features": []
+    }
+  }
+}

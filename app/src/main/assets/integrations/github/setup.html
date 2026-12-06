@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GitHub Commits Setup</title>
+  <style>
+    :root { --bg: #0f1115; --surface: #1a1d24; --text: #f3f4f6; --muted: #9ca3af; --primary: #3b82f6; --on-primary: #ffffff; --error: #ef4444; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    .card { background: var(--surface); border-radius: 16px; padding: 16px; }
+    h2 { margin: 0 0 6px; font-size: 20px; }
+    p { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 6px; }
+    input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #2d3340; background: #11141a; color: var(--text); font-size: 15px; }
+    .row { display: flex; gap: 10px; }
+    .row > div { flex: 1; }
+    button { width: 100%; margin-top: 16px; padding: 14px; border: none; border-radius: 12px; background: var(--primary); color: var(--on-primary); font-weight: 700; font-size: 15px; cursor: pointer; }
+    .err { color: var(--error); font-size: 13px; margin-top: 8px; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>GitHub Daily Commits</h2>
+    <p>Counts your public PushEvent commits for today in your local timezone directly via the GitHub REST API.</p>
+
+    <label for="username">GitHub Username</label>
+    <input id="username" type="text" placeholder="e.g. octocat" autocomplete="off" />
+
+    <label for="target">Daily Commit Target</label>
+    <input id="target" type="number" min="1" max="50" value="1" />
+
+    <label for="title">Quest Title</label>
+    <input id="title" type="text" value="GitHub Commits" />
+
+    <div class="row">
+      <div>
+        <label for="startHour">Start Hour (0-23)</label>
+        <input id="startHour" type="number" min="0" max="23" value="0" />
+      </div>
+      <div>
+        <label for="endHour">End Hour (1-24)</label>
+        <input id="endHour" type="number" min="1" max="24" value="24" />
+      </div>
+    </div>
+
+    <div class="err" id="err"></div>
+    <button id="createBtn" type="button">Create Local Quest</button>
+  </div>
+
+  <script>
+    function applyTheme(theme) {
+      if (!theme) return;
+      const r = document.documentElement.style;
+      if (theme.background) r.setProperty('--bg', theme.background);
+      if (theme.surface) r.setProperty('--surface', theme.surface);
+      if (theme.onSurface) r.setProperty('--text', theme.onSurface);
+      if (theme.primary) r.setProperty('--primary', theme.primary);
+      if (theme.onPrimary) r.setProperty('--on-primary', theme.onPrimary);
+      if (theme.error) r.setProperty('--error', theme.error);
+    }
+
+    document.getElementById('createBtn').addEventListener('click', function () {
+      const errEl = document.getElementById('err');
+      errEl.textContent = '';
+      const username = document.getElementById('username').value.trim();
+      const target = Math.max(1, parseInt(document.getElementById('target').value, 10) || 1);
+      const title = document.getElementById('title').value.trim() || 'GitHub Commits';
+      const startHour = Math.max(0, Math.min(23, parseInt(document.getElementById('startHour').value, 10) || 0));
+      const endHour = Math.max(1, Math.min(24, parseInt(document.getElementById('endHour').value, 10) || 24));
+
+      if (!username) {
+        errEl.textContent = 'Please enter your GitHub username.';
+        return;
+      }
+      if (startHour === endHour) {
+        errEl.textContent = 'Start and end hour cannot be identical.';
+        return;
+      }
+
+      const payload = {
+        title: title,
+        instructions: 'Push at least ' + target + ' public commit(s) today on GitHub (@' + username + ').',
+        time_range: [startHour, endHour],
+        quest_json: JSON.stringify({
+          webviewUrl: 'file:///android_asset/integrations/github/view.html',
+          username: username,
+          targetCommits: target
+        })
+      };
+
+      if (window.AmniSetupBridge && typeof window.AmniSetupBridge.createLocalQuest === 'function') {
+        window.AmniSetupBridge.createLocalQuest(JSON.stringify(payload));
+      } else {
+        errEl.textContent = 'Setup bridge unavailable.';
+      }
+    });
+  </script>
+</body>
+</html>

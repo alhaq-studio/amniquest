@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Bedtime Wind-Down on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Bedtime Wind-Down",
+    "instructions": "Step away from screens before sleep. Essential apps (Phone, Messages, Clock, Emergency) are never blocked.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      22,
+      6
+    ],
+    "startMinuteOfDay": 1350,
+    "endMinuteOfDay": 360,
+    "isHardLock": true,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Write one thought to clear your mind before going to sleep.",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "a lamp on a bedside table",
+      "features": []
+    }
+  }
+}

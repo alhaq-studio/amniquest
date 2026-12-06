@@ -1,0 +1,15 @@
+{
+  "content": "I, #{userName}, pledge to complete Daily Journal on #{selected_days} starting today until #{auto_destruct} between #{time_range}. I will verify completion locally on-device with a photo.",
+  "requirements": "A physical notebook and pen",
+  "basicQuest": {
+    "title": "Daily Journal",
+    "instructions": "Write your daily journal entry and take a clear photo of the open handwritten notebook with a pen.",
+    "integration_id": "AI_SNAP"
+  },
+  "questExtra": {
+    "AiSnap": {
+      "taskDescription": "an open notebook with handwriting and a pen",
+      "features": []
+    }
+  }
+}

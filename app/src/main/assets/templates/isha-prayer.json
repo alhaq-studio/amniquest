@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Isha Prayer on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Isha Prayer",
+    "instructions": "Complete Isha before sleeping. You can also attach a bedtime Hard-Lock window.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      20,
+      24
+    ],
+    "startMinuteOfDay": 1200,
+    "endMinuteOfDay": 1440,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Close your day with a short reflection or du'a after Isha.",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "a prayer mat on the floor",
+      "features": []
+    }
+  }
+}

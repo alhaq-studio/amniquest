@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Evening Prayer (Vespers) on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Evening Prayer (Vespers)",
+    "instructions": "Settle into the evening with Vespers or family prayer.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      18,
+      21
+    ],
+    "startMinuteOfDay": 1080,
+    "endMinuteOfDay": 1260,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Reflect briefly on one blessing from today during Evening Prayer.",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "an open book with printed pages",
+      "features": []
+    }
+  }
+}

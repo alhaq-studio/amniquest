@@ -262,7 +262,7 @@ fun HomeScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
-        containerColor = LocalCustomTheme.current.getRootColorScheme().surface,
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }) { innerPadding ->
 
         if (isAppSelectorVisible) {

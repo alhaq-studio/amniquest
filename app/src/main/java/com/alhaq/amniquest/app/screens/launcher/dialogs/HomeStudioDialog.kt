@@ -93,9 +93,9 @@ fun HomeStudioDialog(
     var selectedTheme by remember { mutableStateOf(customizationInfo.equippedTheme) }
 
     // Clock State
-    var is24Hr by remember { mutableStateOf(customizationInfo.is24Hr) }
-    var clockSize by remember { mutableFloatStateOf(customizationInfo.clockSizeSp) }
-    var clockStyle by remember { mutableStateOf(customizationInfo.clockStyle) }
+    var is24Hr by remember(customizationInfo.is24Hr) { mutableStateOf(customizationInfo.is24Hr) }
+    var clockSize by remember(customizationInfo.clockSizeSp) { mutableFloatStateOf(customizationInfo.clockSizeSp) }
+    var clockStyle by remember(customizationInfo.clockStyle) { mutableStateOf(customizationInfo.clockStyle) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()

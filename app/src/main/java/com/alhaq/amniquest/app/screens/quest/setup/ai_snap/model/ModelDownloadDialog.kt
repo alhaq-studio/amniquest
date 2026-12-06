@@ -70,12 +70,12 @@ val DEFAULT_MODEL_CATALOG = listOf(
         id = "online",
         url = "",
         sizeMB = 0,
-        accuracy = "HIGHEST",
+        accuracy = "HIGHEST (Requires API Key)",
         version = "1.0.0",
-        isRecommended = true,
+        isRecommended = false,
         isOnline = true,
-        displayName = "Cloud / Private Gemini API (Online)",
-        description = "Requires online access and cloud authentication / Gemini API Key. Best validation accuracy."
+        displayName = "Private Gemini API Key (Online)",
+        description = "Uses your own Google Gemini API key directly from device. No Amni server involved."
     ),
     DownloadableModel(
         id = "SIGLIP2_FP16",
@@ -272,20 +272,16 @@ fun ModelDownloadDialog(
 
     LaunchedEffect(Unit) {
         val existingModel = sp.getString("selected_one_shot_model", null)
-        if (existingModel == null && !BuildConfig.IS_FDROID) {
-            currentModel = "online"
-            sp.edit(commit = true) {
-                putString("selected_one_shot_model", "online")
-            }
-        }
-        val engine = privateSp.getString("validation_engine", "cloud") ?: "cloud"
+        val rawEngine = privateSp.getString("validation_engine", "local") ?: "local"
+        val engine = if (rawEngine == "gemini_api") "gemini_api" else "local"
         if (!allowSkipping && currentModel == null && engine == "local") {
             modelDownloadDialogVisible.value = true
         }
     }
 
     LaunchedEffect(modelDownloadDialogVisible.value) {
-        val engine = privateSp.getString("validation_engine", "cloud") ?: "cloud"
+        val rawEngine = privateSp.getString("validation_engine", "local") ?: "local"
+        val engine = if (rawEngine == "gemini_api") "gemini_api" else "local"
         val downloadedOnDisk = context.filesDir.listFiles()
             ?.filter { it.name.endsWith(".onnx") && it.length() > 0L }
             ?.map { it.nameWithoutExtension }
@@ -344,14 +340,7 @@ fun ModelDownloadDialog(
             }
         }
 
-        val remoteJson = try {
-            fetchUrlContent("https://raw.githubusercontent.com/QuestPhone/models/refs/heads/main/model_data.json")
-        } catch (e: Exception) {
-            Log.w("ModelDownloadDialog", "Failed to fetch remote catalog: ${e.message}")
-            null
-        }
-
-        val parsedCatalog = resolveModelCatalog(remoteJson)
+        val parsedCatalog = resolveModelCatalog(null)
         modelStates = parsedCatalog.map { mutableStateOf(it) }
 
         // Check if any downloaded model has a version mismatch
@@ -468,7 +457,7 @@ fun ModelDownloadDialog(
                                         currentModel = fallbackModel
                                         if (fallbackModel == "online") {
                                             privateSp.edit()
-                                                .putString("validation_engine", "cloud")
+                                                .putString("validation_engine", "gemini_api")
                                                 .apply()
                                         }
                                     }
@@ -519,13 +508,13 @@ fun ModelDownloadDialog(
 
                                                 privateSp.edit().putString(
                                                     "validation_engine",
-                                                    if (model.isOnline) "cloud" else "local"
+                                                    if (model.isOnline) "gemini_api" else "local"
                                                 ).apply()
 
                                                 if (!model.isOnline) {
                                                     ensureTokenizerDownloaded(context)
                                                 }
-                                                Toast.makeText(context, "AI engine switched to ${if (model.isOnline) "Cloud Server" else "Local AI (${model.id})"}", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, "AI engine switched to ${if (model.isOnline) "Private Gemini API" else "Local AI (${model.id})"}", Toast.LENGTH_SHORT).show()
                                             } else {
                                                 sp.edit(commit = true) {
                                                     putString("downloading", model.id)
@@ -667,7 +656,7 @@ fun ModelDownloadDialog(
                                                                     currentModel = fallbackModel
                                                                     if (fallbackModel == "online") {
                                                                         privateSp.edit()
-                                                                            .putString("validation_engine", "cloud")
+                                                                            .putString("validation_engine", "gemini_api")
                                                                             .apply()
                                                                     }
                                                                 }

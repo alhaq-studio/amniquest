@@ -1,0 +1,15 @@
+{
+  "content": "I, #{userName}, pledge to complete Spot Bird on #{selected_days} starting today until #{auto_destruct} between #{time_range}. I will verify completion locally on-device with a photo.",
+  "requirements": "none",
+  "basicQuest": {
+    "title": "Spot Bird",
+    "instructions": "Spot a bird outdoors and take a clear photo of it.",
+    "integration_id": "AI_SNAP"
+  },
+  "questExtra": {
+    "AiSnap": {
+      "taskDescription": "a bird outdoors",
+      "features": []
+    }
+  }
+}

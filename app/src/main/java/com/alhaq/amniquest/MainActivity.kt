@@ -13,9 +13,12 @@ import androidx.lifecycle.lifecycleScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -132,10 +135,17 @@ class MainActivity : FragmentActivity() {
             FileDownloadWorker.enqueueTokenizerDownload(applicationContext)
         }
 
-        val currentTheme = themes[userRepository.userInfo.customization_info.equippedTheme] ?: PitchBlackTheme()
+        val initialTheme = themes[userRepository.userInfo.customization_info.equippedTheme] ?: PitchBlackTheme()
         setContent {
-            val isUserOnboarded = remember {mutableStateOf(true)}
-            var currentTheme = remember { mutableStateOf(currentTheme) }
+            val isUserOnboarded = remember { mutableStateOf(true) }
+            val currentTheme = remember { mutableStateOf(initialTheme) }
+            val customizationState by userRepository.customizationInfoState.collectAsState()
+
+            LaunchedEffect(customizationState.equippedTheme) {
+                themes[customizationState.equippedTheme]?.let { equipped ->
+                    currentTheme.value = equipped
+                }
+            }
 
             LaunchedEffect(Unit) {
                 isUserOnboarded.value = data.getBoolean("onboard",false)
@@ -155,8 +165,11 @@ class MainActivity : FragmentActivity() {
                 notificationScheduler.createNotificationChannel()
                 notificationScheduler.reloadAllReminders()
             }
-            LauncherTheme(currentTheme.value) {
-                Surface {
+            LauncherTheme(
+                customTheme = currentTheme.value,
+                is24HrClock = customizationState.is24Hr
+            ) {
+                Surface(color = MaterialTheme.colorScheme.background) {
                     val navController = rememberNavController()
 
                     val unSyncedQuestItems = remember { questRepository.getUnSyncedQuests() }
@@ -244,15 +257,11 @@ class MainActivity : FragmentActivity() {
 
 
                         composable(RootRoute.Store.route) {
-                            LauncherTheme(PitchBlackTheme()) {
-                                StoreScreen(navController)
-                            }
+                            StoreScreen(navController)
                         }
 
                         composable(RootRoute.Customize.route) {
-                            LauncherTheme(PitchBlackTheme()) {
-                                CustomizeScreen(navController, currentTheme = currentTheme)
-                            }
+                            CustomizeScreen(navController, currentTheme = currentTheme)
                         }
                         composable(RootRoute.AppList.route) {
                             AppList(navController,appListViewModel)

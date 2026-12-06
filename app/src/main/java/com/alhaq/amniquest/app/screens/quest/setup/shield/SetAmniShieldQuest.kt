@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavHostController
 import com.alhaq.amniquest.R
 import com.alhaq.amniquest.app.navigation.RootRoute
+import com.alhaq.amniquest.app.screens.components.AmniTopBar
 import com.alhaq.amniquest.app.screens.etc.MarkdownComposer
 import com.alhaq.amniquest.app.screens.etc.MdComponent
 import com.alhaq.amniquest.app.screens.etc.parseMarkdown
@@ -219,27 +220,23 @@ fun SetAmniShieldQuest(
 
     Scaffold(
         modifier = Modifier.safeDrawingPadding(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp),
-                        text = "AmniShield Blocker Quest",
-                        style = MaterialTheme.typography.headlineLarge
-                    )
-                },
+            AmniTopBar(
+                title = "AmniShield Quest",
+                onBack = { navController.popBackStack() },
                 actions = {
-                    Icon(
-                        painter = painterResource(R.drawable.outline_help_24),
-                        contentDescription = "Help",
-                        modifier = Modifier
-                            .clickable {
-                                navController.navigate("${RootRoute.IntegrationDocs.route}${IntegrationId.AMNI_SHIELD.name}")
-                            }
-                            .size(30.dp)
-                    )
+                    androidx.compose.material3.IconButton(
+                        onClick = {
+                            navController.navigate("${RootRoute.IntegrationDocs.route}${IntegrationId.AMNI_SHIELD.name}")
+                        }
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.outline_help_24),
+                            contentDescription = "Help",
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             )
         }

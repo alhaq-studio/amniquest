@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.alhaq.amniquest.app.screens.components.AmniDialogSurface
+import com.alhaq.amniquest.app.screens.components.AmniPrimaryButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,7 +50,7 @@ fun ViewQuest(
         commonQuestInfo = questRepository.getQuestById(id)
     }
 
-    Surface {
+    Surface(color = MaterialTheme.colorScheme.background) {
         if(commonQuestInfo!=null) {
             if (QuestHelper.Companion.isNeedAutoDestruction(commonQuestInfo!!)) {
                 showDestroyQuestDialog.value = true
@@ -74,29 +76,25 @@ fun ViewQuest(
 
 @Composable
 private fun DestroyQuestDialog(onDismiss: () -> Unit) {
-
     Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = "This Quest has been destroyed.....",
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(bottom = 16.dp)
-                    .align(Alignment.CenterHorizontally)
-            )
-
-            Row(
+        AmniDialogSurface(modifier = Modifier.padding(16.dp)) {
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Button(onClick = onDismiss) {
-                    Text("Close")
-                }
+                Text(
+                    text = "This quest has reached its end date and has been archived.",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center
+                )
+                AmniPrimaryButton(
+                    text = "Close",
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
-
 }

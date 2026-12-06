@@ -1,0 +1,31 @@
+{
+  "content": "I, #{userName}, pledge to complete Sunday Service on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Sunday Service",
+    "instructions": "Attend Sunday service or worship gathering.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "SUN"
+    ],
+    "time_range": [
+      8,
+      13
+    ],
+    "startMinuteOfDay": 480,
+    "endMinuteOfDay": 780,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Write one message or reflection you want to carry into the week.",
+      "minWordCount": 15
+    },
+    "AiSnap": {
+      "taskDescription": "an open book with printed pages",
+      "features": []
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "content": "I, #{userName}, pledge to complete Shabbat Preparation on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Shabbat Preparation",
+    "instructions": "Finish errands, silence notifications, and prepare for Shabbat before sunset.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "FRI"
+    ],
+    "time_range": [
+      14,
+      19
+    ],
+    "startMinuteOfDay": 840,
+    "endMinuteOfDay": 1140,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Note what you are setting aside as you enter Shabbat.",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "lit candles on a table",
+      "features": []
+    }
+  }
+}

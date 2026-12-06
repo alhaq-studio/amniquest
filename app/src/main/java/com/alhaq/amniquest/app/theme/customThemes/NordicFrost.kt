@@ -7,35 +7,58 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.alhaq.amniquest.app.theme.data.CustomColor
 
-class NordicFrostTheme(): BaseTheme {
+class NordicFrostTheme : BaseTheme {
     override fun getRootColorScheme(): ColorScheme {
         return darkColorScheme(
-            primary = Color(0xFF38BDF8),       // Ice Sky Blue
-            onPrimary = Color(0xFF0F172A),     // Deep slate text
-            secondary = Color(0xFF7DD3FC),     // Soft Glacier
-            onSecondary = Color(0xFF0F172A),
-            tertiary = Color(0xFFA5F3FC),      // Frost Teal
-            onTertiary = Color(0xFF0F172A),
-            background = Color(0xFF0F172A),    // Deep Slate Navy
-            onBackground = Color(0xFFF8FAFC),  // Pure ice text
-            surface = Color(0xFF1E293B),       // Slate surface
+            primary = Color(0xFF38BDF8),
+            onPrimary = Color(0xFF082032),
+            primaryContainer = Color(0xFF0C4A6E),
+            onPrimaryContainer = Color(0xFFE0F2FE),
+
+            secondary = Color(0xFF7DD3FC),
+            onSecondary = Color(0xFF082032),
+            secondaryContainer = Color(0xFF16324A),
+            onSecondaryContainer = Color(0xFFBAE6FD),
+
+            tertiary = Color(0xFFA5F3FC),
+            onTertiary = Color(0xFF082F36),
+            tertiaryContainer = Color(0xFF164E63),
+            onTertiaryContainer = Color(0xFFCFFAFE),
+
+            background = Color(0xFF0B1220),
+            onBackground = Color(0xFFF8FAFC),
+
+            surface = Color(0xFF111B2E),
             onSurface = Color(0xFFF1F5F9),
+            surfaceVariant = Color(0xFF1E2D45),
+            onSurfaceVariant = Color(0xFF94A3B8),
+
+            surfaceContainerLowest = Color(0xFF080E1A),
+            surfaceContainerLow = Color(0xFF131E33),
+            surfaceContainer = Color(0xFF18253D),
+            surfaceContainerHigh = Color(0xFF20304D),
+            surfaceContainerHighest = Color(0xFF293B5C),
+
+            outline = Color(0xFF475569),
+            outlineVariant = Color(0xFF273752),
+
             error = Color(0xFFF87171),
-            onError = Color.Black
+            onError = Color(0xFF1F0909),
+            errorContainer = Color(0xFF4C1D24),
+            onErrorContainer = Color(0xFFFECACA)
         )
     }
 
     override fun getExtraColorScheme(): CustomColor {
         return CustomColor(
-            toolBoxContainer = Color(0xFF334155),
+            toolBoxContainer = Color(0xFF20304D),
             heatMapCells = Color(0xFF38BDF8),
-            dialogText = Color.White
+            dialogText = Color(0xFFF1F5F9)
         )
     }
 
     @Composable
     override fun ThemeObjects(innerPadding: PaddingValues) {
-        null
     }
 
     override val name: String

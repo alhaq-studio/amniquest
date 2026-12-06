@@ -79,7 +79,7 @@ fun ShowSocialsScreen() {
                 onClick = {
                     context.startActivity(
                         Intent(Intent.ACTION_VIEW).apply {
-                            data = "https://questphone.app/donate".toUri()
+                            data = "https://alhaq.uk/support.html".toUri()
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK
                         }
                     )
@@ -100,7 +100,7 @@ fun ShowSocialsScreen() {
                 onClick = {
                     context.startActivity(
                         Intent(Intent.ACTION_VIEW).apply {
-                            data = "https://questphone.app/socials".toUri()
+                            data = "https://alhaq.uk/amniquest".toUri()
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK
                         }
                     )

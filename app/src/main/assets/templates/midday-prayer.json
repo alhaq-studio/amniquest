@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Midday Prayer (Noon) on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Midday Prayer (Noon)",
+    "instructions": "Pause at midday for brief prayer and stillness.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      12,
+      14
+    ],
+    "startMinuteOfDay": 720,
+    "endMinuteOfDay": 840,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Write a short midday prayer or reflection.",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "an open book with printed pages",
+      "features": []
+    }
+  }
+}

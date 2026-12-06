@@ -24,6 +24,8 @@ fun reloadServiceInfo(context: Context){
 }
 data class DeepFocus (
     var exceptionApps: HashSet<String> = hashSetOf(),
+    var blockScope: String = "ALL_NON_ESSENTIAL",
+    var customBlockedPackages: HashSet<String> = hashSetOf(),
     var isRunning: Boolean = false,
     var duration: Long = 0L
 )

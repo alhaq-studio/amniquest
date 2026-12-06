@@ -54,6 +54,38 @@ class SettingsViewModel @Inject constructor(
         savePrivacyModeEnabled(enabled)
     }
 
+    fun exportBackupToUri(
+        uri: android.net.Uri,
+        password: String? = null,
+        onComplete: (Result<Int>) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = try {
+                val payload = BackupManager.createBackup(
+                    getApplication(),
+                    userRepository,
+                    questRepository,
+                    statsRepository,
+                    widgetConfigDao,
+                    password
+                )
+                BackupManager.writeBackupToUri(getApplication(), uri, payload)
+            } catch (e: Exception) {
+                android.util.Log.e("SettingsViewModel", "Backup export failed: ${e.message}", e)
+                runCatching {
+                    android.provider.DocumentsContract.deleteDocument(
+                        getApplication<Application>().contentResolver,
+                        uri
+                    )
+                }
+                Result.failure(e)
+            }
+            withContext(Dispatchers.Main) {
+                onComplete(result)
+            }
+        }
+    }
+
     fun backupData(password: String? = null, onComplete: (String?) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -161,7 +193,8 @@ class SettingsViewModel @Inject constructor(
     // Section 4: On-Device AI & Models
     fun getValidationEngine(): String {
         val sp = getApplication<Application>().getSharedPreferences("private_settings", Context.MODE_PRIVATE)
-        return sp.getString("validation_engine", "cloud") ?: "cloud"
+        val raw = sp.getString("validation_engine", "local") ?: "local"
+        return if (raw == "gemini_api") "gemini_api" else "local"
     }
 
     fun saveValidationEngine(engine: String) {

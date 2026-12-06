@@ -10,8 +10,10 @@ import com.alhaq.amniquest.app.screens.quest.setup.deep_focus.SetDeepFocus
 import com.alhaq.amniquest.app.screens.quest.setup.external_integration.SetExtIntegration
 import com.alhaq.amniquest.app.screens.quest.setup.shield.SetAmniShieldQuest
 import com.alhaq.amniquest.app.screens.quest.setup.swift_mark.SetSwiftMark
+import com.alhaq.amniquest.app.screens.quest.setup.writing.SetWritingReflection
 import com.alhaq.amniquest.app.screens.quest.view.DeepFocusQuestView
 import com.alhaq.amniquest.app.screens.quest.view.DeprecatedQuest
+import com.alhaq.amniquest.app.screens.quest.view.WritingReflectionQuestView
 import com.alhaq.amniquest.app.screens.quest.view.external_integration.ExternalIntegrationQuestView
 import com.alhaq.amniquest.app.screens.quest.view.shield.AmniShieldQuestView
 import com.alhaq.amniquest.app.screens.quest.view.SwiftMarkQuestView
@@ -44,7 +46,7 @@ enum class IntegrationId(
     val isLoginRequired: Boolean = false,
     val isDeprecated: Boolean = false,
     val rewardCoins: Int = 5,
-    val docLink : String = "https://raw.githubusercontent.com/questphone/docs/refs/heads/main/integration/AiSnap.md"
+    val docLink : String = "asset://docs/integration/AiSnap.md"
 ) {
     /**
      * blocks all apps except a few selected ones.
@@ -57,7 +59,7 @@ enum class IntegrationId(
         description = "Block all apps except the essential ones for a set period, allowing you to stay focused on your work.",
         setupScreen = {id,navController -> SetDeepFocus(id, navController) },
         viewScreen = { baseQuest -> DeepFocusQuestView(baseQuest) },
-        docLink = "https://raw.githubusercontent.com/questphone/docs/refs/heads/main/integration/DeepFocus.md"
+        docLink = "asset://docs/integration/DeepFocus.md"
     ),
 
 
@@ -71,7 +73,7 @@ enum class IntegrationId(
             DeprecatedQuest(baseQuest)
         },
         isDeprecated = true,
-        docLink = "https://raw.githubusercontent.com/questphone/docs/refs/heads/main/integration/HealthConnect.md"
+        docLink = "asset://docs/integration/HealthConnect.md"
     ),
 
     SWIFT_MARK(
@@ -90,7 +92,21 @@ enum class IntegrationId(
             )
         },
         rewardCoins = 1,
-        docLink = "https://raw.githubusercontent.com/questphone/docs/refs/heads/main/integration/SwiftMark.md"
+        docLink = "asset://docs/integration/SwiftMark.md"
+    ),
+
+    WRITING_REFLECTION(
+        icon = R.drawable.ic_quest_swift_mark,
+        label = "Writing Reflection",
+        description = "Verify completion by writing a short local reflection meeting a minimum word count.",
+        setupScreen = { id, navController ->
+            SetWritingReflection(id, navController)
+        },
+        viewScreen = { baseQuest ->
+            WritingReflectionQuestView(baseQuest)
+        },
+        rewardCoins = 5,
+        docLink = "asset://docs/integration/WritingReflection.md"
     ),
 
     AI_SNAP(
@@ -108,7 +124,7 @@ enum class IntegrationId(
                 baseQuest
             )
         },
-        docLink = "https://raw.githubusercontent.com/questphone/docs/refs/heads/main/integration/AiSnap.md"
+        docLink = "asset://docs/integration/AiSnap.md"
     ),
 
     AMNI_SHIELD(
@@ -127,25 +143,26 @@ enum class IntegrationId(
             )
         },
         rewardCoins = 10,
-        docLink = "https://raw.githubusercontent.com/questphone/docs/refs/heads/main/integration/AmniShield.md"
+        docLink = "asset://docs/integration/AmniShield.md"
     ),
     EXTERNAL_INTEGRATION(
         label = "External Integration",
-        description = "Connect questphone to a different app",
-        setupScreen = {id,navController ->
+        description = "Connect AmniQuest to an external app or API",
+        setupScreen = { id, navController ->
             Log.d("id", id.toString())
-            if(id==null|| id.isEmpty() == true){
-                SetExtIntegration(navController)
-            }else{
+            if (id == null || id.isEmpty() || id == "ntg" || id.startsWith("duolingo") || id.startsWith("github") || id.startsWith("pomodoro")) {
+                SetExtIntegration(navController, initialPresetId = id)
+            } else {
                 SetSwiftMark(
                     id,
                     navController
                 )
             }
         },
-        viewScreen = {baseQuest ->
+        viewScreen = { baseQuest ->
             ExternalIntegrationQuestView(baseQuest)
         },
-        docLink = "https://raw.githubusercontent.com/questphone/docs/refs/heads/main/integration/externalIntegration.md"
+        isLoginRequired = false,
+        docLink = "asset://docs/integration/ExternalIntegration.md"
     )
 }

@@ -87,7 +87,8 @@ AmniQuest relies on an **Offline-First Synchronization Architecture** with local
 ```
 
 ### Local Persistence (Room DBs)
-- **`QuestDatabase`**: Stores active, completed, and template quests (`CommonQuestInfo`). Tracks unsynced changes via `is_synced = false`.
+- **`QuestDatabase` (Room v3, `MIGRATION_2_3`)**: Stores active, completed, and template quests (`CommonQuestInfo`), including minute-precision windows (`startMinuteOfDay`, `endMinuteOfDay`), daily calendar window shifts (`dailyWindowShiftMinutes`, `targetStartMinuteOfDay`), per-quest blocking scopes (`blockScope`, `customBlockedPackages`), and composable timed focus locks (`focusDurationMinutes`, `focusDailyDeltaMinutes`, `focusTargetMinutes`). Tracks unsynced changes via `synced = false`.
+- **Two-Axis Quest Model**: Separates **Axis A — Verification Method** (`SWIFT_MARK`, local on-device `WRITING_REFLECTION`, on-device SigLIP 2 / BYOK `AI_SNAP`, `HEALTH_CONNECT`, `AMNI_SHIELD`, and offline-bundled `EXTERNAL_INTEGRATION`) from **Axis B — Locking / Blocking Enforcement** (active Hard-Lock windows and composable Timed Focus Locks attachable to any quest). Local written reflections are stored strictly on-device in `SharedPreferences("local_reflections")`.
 - **`StatsDatabase`**: Records screentime statistics, coin transactions, streak milestones, and daily activity logs (`StatsInfo`).
 - **`ReminderDatabase`**: Manages scheduled alarm metadata and pending notifications (`ReminderData`).
 - **`WidgetDatabase`**: Maintains home screen widget configurations.
@@ -100,7 +101,7 @@ AmniQuest relies on an **Offline-First Synchronization Architecture** with local
 
 ## 4. Core System Services & App Blocker Logic
 
-The app enforcement engine relies on a high-efficiency polling and system monitoring service operating in the background.
+The app enforcement engine relies on a high-efficiency polling and system monitoring service operating in the background, paired with `SystemSafetyAllowlist` (`:core`) to guarantee critical system, emergency, communication, settings, keyboard, alarm, and launcher packages can **never** be blocked under any scope (`DISTRACTIONS_ONLY`, `CUSTOM_LIST`, or `ALL_NON_ESSENTIAL`).
 
 ```
                                 +---------------------------+

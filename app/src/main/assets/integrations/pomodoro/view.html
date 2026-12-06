@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pomodoro Timer</title>
+  <style>
+    :root { --bg: #0f1115; --surface: #1a1d24; --text: #f3f4f6; --muted: #9ca3af; --primary: #ee5a65; --on-primary: #ffffff; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); text-align: center; }
+    .card { background: var(--surface); border-radius: 20px; padding: 24px 18px; }
+    .phase { font-size: 14px; font-weight: 600; color: var(--primary); text-transform: uppercase; letter-spacing: 0.08em; }
+    .timer { font-size: 56px; font-weight: 800; margin: 16px 0; font-variant-numeric: tabular-nums; }
+    .meta { font-size: 14px; color: var(--muted); margin-bottom: 20px; }
+    .actions { display: flex; gap: 10px; }
+    button { flex: 1; padding: 14px; border-radius: 12px; border: none; font-weight: 700; font-size: 15px; cursor: pointer; }
+    .primary { background: var(--primary); color: var(--on-primary); }
+    .secondary { background: #262c38; color: var(--text); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="phase" id="phaseLabel">Focus Session</div>
+    <div class="timer" id="timerDisplay">25:00</div>
+    <div class="meta" id="cycleLabel">Cycle 1 of 1</div>
+    <div class="actions">
+      <button class="primary" id="startPauseBtn" type="button">Start</button>
+      <button class="secondary" id="resetBtn" type="button">Reset</button>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'amniquest_pomodoro_state_v1';
+    let config = { focusMinutes: 25, breakMinutes: 5, cycles: 1 };
+    let state = {
+      running: false,
+      phase: 'focus', // 'focus' | 'break' | 'done'
+      cycle: 1,
+      endTimeMs: null,
+      remainingMs: 25 * 60 * 1000
+    };
+    let tickHandle = null;
+
+    function applyTheme(theme) {
+      if (!theme) return;
+      const r = document.documentElement.style;
+      if (theme.background) r.setProperty('--bg', theme.background);
+      if (theme.surface) r.setProperty('--surface', theme.surface);
+      if (theme.onSurface) r.setProperty('--text', theme.onSurface);
+      if (theme.primary) r.setProperty('--primary', theme.primary);
+      if (theme.onPrimary) r.setProperty('--on-primary', theme.onPrimary);
+    }
+
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.cycle === 'number') {
+          state = parsed;
+        }
+      } catch (_) {}
+    }
+
+    function formatMs(ms) {
+      const totalSec = Math.max(0, Math.ceil(ms / 1000));
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      return String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
+    }
+
+    function render() {
+      const rem = state.running && state.endTimeMs
+        ? Math.max(0, state.endTimeMs - Date.now())
+        : state.remainingMs;
+
+      document.getElementById('timerDisplay').textContent = formatMs(rem);
+      document.getElementById('phaseLabel').textContent =
+        state.phase === 'done' ? 'Completed' : (state.phase === 'break' ? 'Break Time' : 'Focus Session');
+      document.getElementById('cycleLabel').textContent =
+        'Cycle ' + Math.min(state.cycle, config.cycles) + ' of ' + config.cycles;
+      document.getElementById('startPauseBtn').textContent =
+        state.phase === 'done' ? 'Done' : (state.running ? 'Pause' : 'Start');
+    }
+
+    function advancePhaseIfExpired() {
+      if (!state.running || !state.endTimeMs) return;
+      const now = Date.now();
+      if (now < state.endTimeMs) return;
+
+      if (state.phase === 'focus') {
+        if (state.cycle >= config.cycles) {
+          state.phase = 'done';
+          state.running = false;
+          state.endTimeMs = null;
+          state.remainingMs = 0;
+          saveState();
+          render();
+          if (window.WebAppInterface && !window.WebAppInterface.isQuestCompleted()) {
+            window.WebAppInterface.onQuestCompleted();
+          }
+          return;
+        }
+        state.phase = 'break';
+        const breakMs = config.breakMinutes * 60 * 1000;
+        state.endTimeMs = now + breakMs;
+        state.remainingMs = breakMs;
+      } else if (state.phase === 'break') {
+        state.cycle += 1;
+        state.phase = 'focus';
+        const focusMs = config.focusMinutes * 60 * 1000;
+        state.endTimeMs = now + focusMs;
+        state.remainingMs = focusMs;
+      }
+      saveState();
+    }
+
+    function startTicker() {
+      if (tickHandle) clearInterval(tickHandle);
+      tickHandle = setInterval(function () {
+        advancePhaseIfExpired();
+        render();
+      }, 500);
+    }
+
+    function injectData(data) {
+      if (data) {
+        config.focusMinutes = Math.max(1, parseInt(data.focusMinutes, 10) || 25);
+        config.breakMinutes = Math.max(1, parseInt(data.breakMinutes, 10) || 5);
+        config.cycles = Math.max(1, parseInt(data.cycles, 10) || 1);
+      }
+      state.remainingMs = config.focusMinutes * 60 * 1000;
+      loadState();
+      advancePhaseIfExpired();
+      render();
+      startTicker();
+    }
+
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) {
+        advancePhaseIfExpired();
+        render();
+      }
+    });
+
+    document.getElementById('startPauseBtn').addEventListener('click', function () {
+      if (state.phase === 'done') return;
+      if (state.running) {
+        state.remainingMs = Math.max(0, (state.endTimeMs || Date.now()) - Date.now());
+        state.endTimeMs = null;
+        state.running = false;
+      } else {
+        state.endTimeMs = Date.now() + state.remainingMs;
+        state.running = true;
+      }
+      saveState();
+      render();
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', function () {
+      state = {
+        running: false,
+        phase: 'focus',
+        cycle: 1,
+        endTimeMs: null,
+        remainingMs: config.focusMinutes * 60 * 1000
+      };
+      saveState();
+      render();
+    });
+
+    render();
+    startTicker();
+  </script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete #{questTitle} on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Custom Prayer / Devotion",
+    "instructions": "Customize title, days, 5-minute window, verification method, and optional Hard-Lock or Focus Lock.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      0,
+      24
+    ],
+    "startMinuteOfDay": 0,
+    "endMinuteOfDay": 1440,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Write a brief personal reflection after completing your devotion.",
+      "minWordCount": 15
+    },
+    "AiSnap": {
+      "taskDescription": "an open book with printed pages",
+      "features": []
+    }
+  }
+}

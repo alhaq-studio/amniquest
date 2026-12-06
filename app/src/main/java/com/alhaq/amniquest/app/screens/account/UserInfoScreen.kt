@@ -151,7 +151,8 @@ class UserInfoViewModel @Inject constructor(
 
     fun getValidationEngine(): String {
         val sp = getApplication<Application>().getSharedPreferences("private_settings", Context.MODE_PRIVATE)
-        return sp.getString("validation_engine", "cloud") ?: "cloud"
+        val raw = sp.getString("validation_engine", "local") ?: "local"
+        return if (raw == "gemini_api") "gemini_api" else "local"
     }
 
     fun saveValidationEngine(engine: String) {
@@ -165,6 +166,38 @@ class UserInfoViewModel @Inject constructor(
 
     fun savePrivacyModeEnabled(enabled: Boolean) {
         userRepository.setHabitPrivacyMode(enabled)
+    }
+
+    fun exportBackupToUri(
+        uri: android.net.Uri,
+        password: String? = null,
+        onComplete: (Result<Int>) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = try {
+                val payload = BackupManager.createBackup(
+                    getApplication(),
+                    userRepository,
+                    questRepository,
+                    statsRepository,
+                    widgetConfigDao,
+                    password
+                )
+                BackupManager.writeBackupToUri(getApplication(), uri, payload)
+            } catch (e: Exception) {
+                android.util.Log.e("UserInfoViewModel", "Backup export failed: ${e.message}", e)
+                runCatching {
+                    android.provider.DocumentsContract.deleteDocument(
+                        getApplication<Application>().contentResolver,
+                        uri
+                    )
+                }
+                Result.failure(e)
+            }
+            withContext(Dispatchers.Main) {
+                onComplete(result)
+            }
+        }
     }
 
     fun backupData(password: String? = null, onComplete: (String?) -> Unit) {
@@ -259,16 +292,31 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
 
     var isExportPasswordDialogVisible by remember { mutableStateOf(false) }
     var isImportPasswordDialogVisible by remember { mutableStateOf(false) }
-    var pendingExportUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var pendingExportPassword by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var pendingImportContent by remember { mutableStateOf<String?>(null) }
     val isPrivacyModeEnabled = customizationInfo.habitPrivacyMode
 
     val backupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
         onResult = { uri ->
-            uri?.let {
-                pendingExportUri = it
-                isExportPasswordDialogVisible = true
+            val pwd = pendingExportPassword
+            pendingExportPassword = null
+            uri?.let { targetUri ->
+                viewModel.exportBackupToUri(targetUri, pwd) { result ->
+                    result.onSuccess { bytesWritten ->
+                        Toast.makeText(
+                            context,
+                            "Backup exported successfully ($bytesWritten bytes)",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            context,
+                            "Failed to export backup: ${err.message ?: "Unknown error"}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
             }
         }
     )
@@ -359,29 +407,10 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
     if (isExportPasswordDialogVisible) {
         BackupPasswordDialog(
             title = "Export Backup",
-            confirmLabel = "Export",
+            confirmLabel = "Choose File",
             onConfirm = { pwd ->
-                pendingExportUri?.let { uri ->
-                    viewModel.backupData(pwd.ifEmpty { null }) { jsonStr ->
-                        if (jsonStr != null) {
-                            try {
-                                val outputStream = try {
-                                    context.contentResolver.openOutputStream(uri, "wt")
-                                } catch (_: Exception) {
-                                    null
-                                } ?: context.contentResolver.openOutputStream(uri)
-                                outputStream?.use { stream ->
-                                    stream.write(jsonStr.toByteArray(Charsets.UTF_8))
-                                } ?: throw IllegalStateException("Unable to open output stream")
-                                Toast.makeText(context, "Backup exported successfully!", Toast.LENGTH_SHORT).show()
-                            } catch (e: Exception) {
-                                Toast.makeText(context, "Failed to write backup: ${e.message}", Toast.LENGTH_SHORT).show()
-                            }
-                        } else {
-                            Toast.makeText(context, "Backup creation failed", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
+                pendingExportPassword = pwd.ifEmpty { null }
+                backupLauncher.launch("amniquest_backup.json")
             },
             onDismiss = { isExportPasswordDialogVisible = false }
         )
@@ -409,9 +438,10 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
         )
     }
 
-    Scaffold(containerColor = LocalCustomTheme.current.getRootColorScheme().surface,
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
-        ) { innerPadding ->
+    ) { innerPadding ->
         Box(Modifier
             .padding(innerPadding)
 
@@ -463,7 +493,7 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
                                     type = "text/plain"
                                     putExtra(
                                         Intent.EXTRA_TEXT,
-                                        "https://questphone.app/@${userInfo.username}"
+                                        "https://alhaq.uk/amniquest"
                                     )
                                 }
                                 val shareIntent =
@@ -492,7 +522,7 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
                             viewModel.onForcePull()
                         },
                         onBackup = {
-                            backupLauncher.launch("questphone_backup.json")
+                            isExportPasswordDialogVisible = true
                         },
                         onRestore = {
                             restoreLauncher.launch(
@@ -978,7 +1008,7 @@ private fun Menu(
                         TextButton(onClick = {
                             onLogout()
                         }) {
-                            Text("Log Out", color = Color.Red)
+                            Text("Log Out", color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -1039,7 +1069,7 @@ fun ActiveBoostsItem(
                 modifier = Modifier
                     .size(60.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF2A2A2A)),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
@@ -1196,10 +1226,9 @@ fun ValidationEngineDialog(
     onSave: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var selectedEngine by remember { mutableStateOf(currentEngine) }
+    var selectedEngine by remember { mutableStateOf(if (currentEngine == "gemini_api") "gemini_api" else "local") }
     val options = listOf(
-        "cloud" to "AmniQuest Cloud Server",
-        "local" to "Local On-Device AI",
+        "local" to "Local On-Device AI (Default)",
         "gemini_api" to "Private Gemini API Key"
     )
 

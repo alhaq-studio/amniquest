@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GitHub Commits Verification</title>
+  <style>
+    :root { --bg: #0f1115; --surface: #1a1d24; --text: #f3f4f6; --muted: #9ca3af; --primary: #3b82f6; --on-primary: #ffffff; --error: #ef4444; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    .card { background: var(--surface); border-radius: 16px; padding: 18px; }
+    h2 { margin: 0 0 8px; font-size: 20px; }
+    .meta { color: var(--muted); font-size: 14px; margin-bottom: 14px; }
+    .stat { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #2b303c; font-size: 15px; }
+    .stat:last-of-type { border-bottom: none; }
+    .status { margin-top: 14px; padding: 12px; border-radius: 10px; background: #131720; font-size: 14px; line-height: 1.45; }
+    .status.error { color: var(--error); }
+    .status.ok { color: var(--primary); font-weight: 600; }
+    button { width: 100%; margin-top: 16px; padding: 12px; border-radius: 10px; border: none; background: var(--primary); color: var(--on-primary); font-weight: 700; font-size: 14px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>GitHub Daily Commits</h2>
+    <div class="meta" id="userLabel">Loading account...</div>
+    <div class="stat"><span>Today's Commits</span><strong id="countVal">-</strong></div>
+    <div class="stat"><span>Daily Goal</span><strong id="goalVal">-</strong></div>
+    <div class="status" id="statusBox">Fetching GitHub public events...</div>
+    <button id="refreshBtn" type="button">Check Commits</button>
+  </div>
+
+  <script>
+    let ghUser = '';
+    let targetCommits = 1;
+
+    function applyTheme(theme) {
+      if (!theme) return;
+      const r = document.documentElement.style;
+      if (theme.background) r.setProperty('--bg', theme.background);
+      if (theme.surface) r.setProperty('--surface', theme.surface);
+      if (theme.onSurface) r.setProperty('--text', theme.onSurface);
+      if (theme.primary) r.setProperty('--primary', theme.primary);
+      if (theme.onPrimary) r.setProperty('--on-primary', theme.onPrimary);
+      if (theme.error) r.setProperty('--error', theme.error);
+    }
+
+    function isSameLocalDay(isoString) {
+      const eventDate = new Date(isoString);
+      if (isNaN(eventDate.getTime())) return false;
+      const now = new Date();
+      return eventDate.getFullYear() === now.getFullYear() &&
+             eventDate.getMonth() === now.getMonth() &&
+             eventDate.getDate() === now.getDate();
+    }
+
+    function setStatus(msg, cls) {
+      const box = document.getElementById('statusBox');
+      box.textContent = msg;
+      box.className = 'status' + (cls ? ' ' + cls : '');
+    }
+
+    function injectData(data) {
+      if (!data) return;
+      ghUser = (data.username || '').trim();
+      targetCommits = Math.max(1, parseInt(data.targetCommits, 10) || 1);
+      document.getElementById('userLabel').textContent = ghUser ? ('GitHub: @' + ghUser) : 'Missing GitHub username';
+      document.getElementById('goalVal').textContent = String(targetCommits);
+      if (ghUser) {
+        checkCommits();
+      } else {
+        setStatus('No GitHub username configured.', 'error');
+      }
+    }
+
+    function checkCommits() {
+      if (!ghUser || !window.WebAppInterface) return;
+      setStatus('Fetching public PushEvents from GitHub...', '');
+      const url = 'https://api.github.com/users/' + encodeURIComponent(ghUser) + '/events/public?per_page=100';
+      const headers = JSON.stringify({
+        'Accept': 'application/vnd.github+json',
+        'User-Agent': 'AmniQuest-Android'
+      });
+      window.WebAppInterface.fetchDataWithoutCorsAsync(url, headers, 'onGithubResponse');
+    }
+
+    function onGithubResponse(raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.error) {
+          if (String(parsed.status) === '403' || String(parsed.error).indexOf('403') !== -1) {
+            setStatus('GitHub public API rate limit reached (HTTP 403). Please wait a bit and try again.', 'error');
+          } else if (String(parsed.status) === '404' || String(parsed.error).indexOf('404') !== -1) {
+            setStatus('GitHub user @' + ghUser + ' not found.', 'error');
+          } else {
+            setStatus('GitHub API error: ' + (parsed.status || parsed.error), 'error');
+          }
+          return;
+        }
+        if (!Array.isArray(parsed)) {
+          setStatus('Unexpected GitHub API response.', 'error');
+          return;
+        }
+
+        let total = 0;
+        for (let i = 0; i < parsed.length; i++) {
+          const ev = parsed[i];
+          if (ev.type === 'PushEvent' && isSameLocalDay(ev.created_at)) {
+            const payload = ev.payload || {};
+            const count = typeof payload.size === 'number'
+              ? payload.size
+              : (Array.isArray(payload.commits) ? payload.commits.length : 1);
+            total += Math.max(1, count);
+          }
+        }
+
+        document.getElementById('countVal').textContent = String(total);
+        if (total >= targetCommits) {
+          setStatus('Goal met: ' + total + ' of ' + targetCommits + ' commit(s) pushed today.', 'ok');
+          if (window.WebAppInterface && !window.WebAppInterface.isQuestCompleted()) {
+            window.WebAppInterface.onQuestCompleted();
+          }
+        } else {
+          setStatus(total + ' of ' + targetCommits + ' commit(s) detected today. Push more commits and tap Check Commits.', '');
+        }
+      } catch (e) {
+        setStatus('Failed to parse GitHub events response.', 'error');
+      }
+    }
+
+    document.getElementById('refreshBtn').addEventListener('click', checkCommits);
+  </script>
+</body>
+</html>
