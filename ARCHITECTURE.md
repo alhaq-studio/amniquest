@@ -57,8 +57,9 @@ AmniQuest uses a two-dimensional product flavor strategy (`distribution`) to acc
    - Supports user-configured Private Gemini API Key (`gemini_api`) and optional Supabase cloud sync (`amniquest` schema).
 
 2. **`fdroid` Flavor (`isFdroid = true`)**:
-   - 100% Free and Open-Source Software (FOSS) compliant with zero proprietary GMS or Firebase SDKs.
-   - Replaces Google Play Billing with F-Droid direct donation / free billing manager (`FdroidBillingManager.kt`) and uses `FdroidPushProvider.kt`.
+   - 100% Free and Open-Source Software (FOSS) compliant with zero proprietary GMS, Firebase, Play Billing, or Google AICore SDKs (`com.google.gms.google-services` is skipped on `fdroid` builds and `LocalGeminiNanoValidator` uses a FOSS stub while sharing `NanoResponseParser.kt` and unified `AiSnapQuestViewVM.kt`).
+   - Replaces Google Play Billing with F-Droid direct donation / offline ECDSA licensing (`FdroidBillingManager.kt`) and uses `FdroidPushProvider.kt`.
+   - Includes F-Droid recipe metadata ([com.alhaq.amniquest.yml](fdroid/com.alhaq.amniquest.yml)) and Fastlane store listing (`fastlane/metadata/android/en-US/`).
    - Fully supports on-device SigLIP 2 ONNX vision classification models (UINT8, INT8, Q4F16, FP16, FULL) paired with native SentencePiece C++ JNI.
    - Supports user-configured Private Gemini API Key (`gemini_api`) and optional Supabase cloud sync (`amniquest` schema) without requiring Google Play services.
 

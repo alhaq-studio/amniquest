@@ -62,8 +62,8 @@ jobs:
             :backend:testDebugUnitTest \
             :ai:testDebugUnitTest \
             :app:testFdroidDebugUnitTest \
-            :app:testPlayDebugUnitTest \
             --stacktrace
+          ./gradlew :app:testPlayDebugUnitTest --stacktrace
 
       - name: Upload unit test reports
         if: always()
@@ -77,10 +77,8 @@ jobs:
 
       - name: Run Lint Vital verification
         run: |
-          ./gradlew \
-            :app:lintVitalFdroidRelease \
-            :app:lintVitalPlayRelease \
-            --stacktrace
+          ./gradlew :app:lintVitalFdroidRelease --stacktrace
+          ./gradlew :app:lintVitalPlayRelease --stacktrace
 
   build-release:
     name: Build F-Droid & Play Store Release APKs
@@ -122,7 +120,8 @@ jobs:
 
       - name: Assemble F-Droid and Play Store Release APKs
         run: |
-          ./gradlew assembleFdroidRelease assemblePlayRelease --stacktrace
+          ./gradlew assembleFdroidRelease --stacktrace
+          ./gradlew assemblePlayRelease --stacktrace
 
       - name: Verify 16 KB page alignment on JNI native libraries
         run: |

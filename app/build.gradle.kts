@@ -1,3 +1,6 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,7 +8,19 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
-    alias(libs.plugins.google.services)
+}
+
+val isFdroidOnlyBuild = gradle.startParameter.taskNames.any { it.contains("fdroid", ignoreCase = true) } &&
+    gradle.startParameter.taskNames.none { it.contains("play", ignoreCase = true) }
+val hasGoogleServicesJson = file("src/play/google-services.json").exists() || file("google-services.json").exists()
+if (!isFdroidOnlyBuild && hasGoogleServicesJson) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
 
 android {
@@ -36,6 +51,18 @@ android {
         }
 
     }
+    signingConfigs {
+        create("release") {
+            val storePath = keystoreProperties.getProperty("storeFile")
+            if (!storePath.isNullOrBlank()) {
+                storeFile = file(storePath)
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -43,6 +70,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (!keystoreProperties.getProperty("storeFile").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {
@@ -141,9 +171,9 @@ dependencies {
 
     ksp(libs.androidx.room.compiler)
 //    implementation (libs.androidx.ui.text.google.fonts)
-    implementation("com.google.ai.edge.aicore:aicore:0.0.1-exp01")
     implementation("androidx.biometric:biometric:1.2.0-alpha05")
 
+    add("playImplementation", "com.google.ai.edge.aicore:aicore:0.0.1-exp01")
     add("playImplementation", platform("com.google.firebase:firebase-bom:34.3.0"))
     add("playImplementation", "com.google.firebase:firebase-messaging")
     add("playImplementation", libs.play.billing)
@@ -158,5 +188,11 @@ dependencies {
 configurations.all {
     resolutionStrategy {
         force("androidx.browser:browser:1.8.0")
+    }
+}
+
+tasks.configureEach {
+    if (name.contains("Fdroid", ignoreCase = true) && name.contains("GoogleServices", ignoreCase = true)) {
+        enabled = false
     }
 }

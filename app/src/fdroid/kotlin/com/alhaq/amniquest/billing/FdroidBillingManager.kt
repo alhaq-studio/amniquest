@@ -37,7 +37,7 @@ class FdroidBillingManager @Inject constructor(
     ) {
         // Universal / F-Droid flavor redirects to transparent sponsor & donation hub
         try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://alhaq.uk/AmniQuest#plans"))
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://alhaq.uk/amniquest"))
             activity.startActivity(intent)
             onComplete(true, "Opened AmniQuest Supporter Hub.")
         } catch (_: Exception) {

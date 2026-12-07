@@ -27,13 +27,13 @@ android {
 
         val supabaseUrl = localProperties.getProperty("SUPABASE_URL")
             ?: System.getenv("SUPABASE_URL")
-            ?: "https://placeholder.supabase.co"
+            ?: "https://jrgpmcomvibgklmvnxud.supabase.co"
         val supabaseApiKey = localProperties.getProperty("SUPABASE_API_KEY")
             ?: System.getenv("SUPABASE_API_KEY")
-            ?: "placeholder-key"
+            ?: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpyZ3BtY29tdmliZ2tsbXZueHVkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM4NzE0MjQsImV4cCI6MjA5OTQ0NzQyNH0.JvPyt8ye2OCBsLXMBUoIOXUz1E5UHDHOY55oDH6Ce10"
         val apiUrl = localProperties.getProperty("API_URL")
             ?: System.getenv("API_URL")
-            ?: "https://placeholder.api.com"
+            ?: "https://alhaq.uk/amniquest"
 
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_API_KEY", "\"$supabaseApiKey\"")

@@ -2,6 +2,8 @@
     xmlns:tools="http://schemas.android.com/tools"
     package="com.alhaq.amniquest">
 
+    <uses-sdk tools:overrideLibrary="com.google.ai.edge.aicore" />
+
     <application
         tools:ignore="MissingApplicationIcon">
         <service

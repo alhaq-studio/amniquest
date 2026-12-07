@@ -53,7 +53,7 @@ Click on any image to enlarge.
   - **Hardware Acceleration & Fault Recovery**: NNAPI hardware execution with automatic seamless CPU fallback upon runtime errors.
   - **System Gemini Nano**: Google `AICore` prompt reasoning with robust JSON parsing and calibrated SigLIP 2 zero-shot fallback.
   - **Resilient Background Downloads**: `FileDownloadWorker` supporting HTTP 206 Partial Content Range resume, dedicated tokenizer queue, non-expedited fallback, and offline catalog fallback in `ModelDownloadDialog`.
-  - **Fallback Chain**: Local SigLIP 2 ONNX / System Gemini Nano -> Calibrated SigLIP 2 Zero-Shot -> Private Gemini API Key -> Cloud Server.
+  - **Fallback Chain**: Local SigLIP 2 ONNX / System Gemini Nano (Play flavor) -> Calibrated SigLIP 2 Zero-Shot -> Optional Private Gemini API Key.
 
 ---
 
@@ -107,5 +107,5 @@ For detailed project milestones and architecture, see [PROJECT.md](PROJECT.md) a
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+Licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE).
 
