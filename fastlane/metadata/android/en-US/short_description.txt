@@ -1,1 +1,1 @@
-One app to stop wasting time.
+Privacy-first minimal launcher with on-device AI habit verification.

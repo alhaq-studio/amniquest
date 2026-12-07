@@ -1,23 +1,20 @@
-**AmniQuest** is an open-source, privacy-first gamified habit tracker and minimal focus launcher that helps you fight screen addiction and build habits that stick. Distracting apps remain blocked until you verify real-world quests on-device.
+AmniQuest is an open-source, privacy-first gamified habit tracker and minimal focus launcher that helps you fight screen addiction and build habits that stick. Distracting apps remain blocked until you verify real-world quests on-device.
 
 <b>Core Features</b>
-
-- **Zero-Knowledge & Offline First:** Works completely offline without an account or telemetry. Your photos, reflections, and habit data stay on your device.
-- **On-Device AI Verification (SigLIP 2):** Snap a photo of your real-world task and verify it 100% locally via ONNX Runtime and native SentencePiece tokenization — or optionally use your own private Gemini API key.
-- **Minimalist Focus Launcher:** Replace distracting home screens with a calm, distraction-free launcher and customizable home widgets.
-- **Two-Axis Scheduling & Hard-Lock Windows:** Pair any verification method with active Hard-Lock schedules, gradual daily target shifts, and timed focus locks.
-- **Gamified Progression:** Earn XP, coins, streaks, streak freezers, achievements, and evolve your companion as you complete daily quests.
-- **Encrypted Local Backups & Habit Privacy:** Export AES-256-CBC password-encrypted `.json` backups and mask sensitive habits behind Android Biometrics.
-- **Optional Cross-Device Sync:** Connect an optional account to synchronize quests, profile progress, and history with protected Merge or Overwrite-with-backup controls.
+- Zero-Knowledge &amp; Offline First: Works completely offline without an account or telemetry. Your photos, reflections, and habit data stay on your device.
+- On-Device AI Verification (SigLIP 2): Snap a photo of your real-world task and verify it 100% locally via ONNX Runtime and native SentencePiece tokenization — or optionally use your own private Gemini API key.
+- Minimalist Focus Launcher: Replace distracting home screens with a calm, distraction-free launcher and customizable home widgets.
+- Two-Axis Scheduling &amp; Hard-Lock Windows: Pair any verification method with active Hard-Lock schedules, gradual daily target shifts, and timed focus locks.
+- Gamified Progression: Earn XP, coins, streaks, streak freezers, achievements, and evolve your companion as you complete daily quests.
+- Encrypted Local Backups &amp; Habit Privacy: Export AES-256-CBC password-encrypted JSON backups and mask sensitive habits behind Android Biometrics.
+- Optional Cross-Device Sync: Connect an optional account to synchronize quests, profile progress, and history with protected Merge or Overwrite-with-backup controls.
 
 <b>Verification Methods</b>
-
-- **AI Snap:** Local zero-shot SigLIP 2 vision classification right on your device.
-- **Swift Mark & Reflections:** Quick tap completion or private on-device reflection prompts.
-- **Deep Focus:** Timed app-blocking focus sessions with essential-app safety allowlists.
-- **Health Connect:** Local verification against steps, sleep, hydration, and activity data.
-- **Bundled Offline Integrations:** Offline-bundled Duolingo, GitHub, Pomodoro, and local custom web integrations, plus optional AmniShield ecosystem support.
+- AI Snap: Local zero-shot SigLIP 2 vision classification right on your device.
+- Swift Mark &amp; Reflections: Quick tap completion or private on-device reflection prompts.
+- Deep Focus: Timed app-blocking focus sessions with essential-app safety allowlists.
+- Health Connect: Local verification against steps, sleep, hydration, and activity data.
+- Bundled Offline Integrations: Offline-bundled Duolingo, GitHub, Pomodoro, and local custom web integrations, plus optional AmniShield ecosystem support.
 
 <b>Themes</b>
-
 Cyberpunk, Nordic Frost, Solarized Sunset, Cherry Blossoms, Hacker, Pitch Black, and Bonsai.

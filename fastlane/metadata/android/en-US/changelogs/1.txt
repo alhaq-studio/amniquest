@@ -1,7 +1,7 @@
-AmniQuest v0.0.1 — Initial F-Droid FOSS Release
+AmniQuest v0.0.1 - Initial F-Droid FOSS Release
 
 - [NEW] Privacy-first minimal focus launcher and gamified habit tracker (GPL-3.0).
-- [NEW] 100% on-device SigLIP 2 ONNX photo verification with native SentencePiece JNI (16 KB page aligned).
-- [NEW] Pure FOSS F-Droid build flavor with zero Google Play Services, Firebase, or AICore SDKs.
-- [NEW] Offline-bundled Duolingo, GitHub, and Pomodoro quest integrations plus local AES-256 encrypted backups.
-- [NEW] Optional Supabase cloud sync (amniquest schema) with protected Merge (preserve both) and Backup-advised Overwrite controls.
+- [NEW] On-device SigLIP 2 ONNX photo verification with native 16 KB page-aligned SentencePiece JNI.
+- [NEW] Clean-room FOSS flavor with zero Google Play, Firebase, or AICore SDKs.
+- [NEW] Offline-bundled Duolingo, GitHub, and Pomodoro integrations plus AES-256 local backups.
+- [NEW] Optional cloud sync with protected Merge and Backup-advised Overwrite controls.
