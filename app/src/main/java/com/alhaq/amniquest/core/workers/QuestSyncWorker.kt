@@ -21,6 +21,17 @@ import com.alhaq.amniquest.core.Supabase
 import com.alhaq.amniquest.data.CommonQuestInfo
 import com.alhaq.amniquest.data.SyncStatus
 
+internal fun resolveMergeQuest(
+    local: CommonQuestInfo?,
+    remote: CommonQuestInfo,
+    userId: String
+): CommonQuestInfo {
+    if (local != null && !local.synced && local.last_updated > remote.last_updated) {
+        return if (local.user_id == userId) local else local.copy(user_id = userId)
+    }
+    return remote.copy(user_id = userId, synced = true)
+}
+
 class QuestSyncWorker(
     val context: Context,
     workerParams: WorkerParameters
@@ -43,9 +54,13 @@ class QuestSyncWorker(
     companion object {
         const val EXTRA_IS_FIRST_TIME = "is_first_time"
         const val EXTRA_IS_PULL_SPECIFIC_QUEST = "is_for_specific_quest"
+        const val EXTRA_FORCE_OVERWRITE_LOCAL = "force_overwrite_local"
     }
 
     override suspend fun doWork(): Result {
+        if (!userRepository.userInfo.isAnonymous) {
+            Supabase.awaitSession()
+        }
         val userId = userRepository.getUserId()
         if (userRepository.userInfo.isAnonymous || userId.isBlank()) {
             Log.d("QuestSyncWorker", "Skipping quest sync for anonymous user or empty id")
@@ -53,14 +68,15 @@ class QuestSyncWorker(
             return Result.success()
         }
 
-        setForegroundAsync(createForegroundInfo(context))
+        runCatching { setForegroundAsync(createForegroundInfo(context)) }
         val isFirstTime = inputData.getBoolean(EXTRA_IS_FIRST_TIME, false)
+        val forceOverwriteLocal = inputData.getBoolean(EXTRA_FORCE_OVERWRITE_LOCAL, false)
         val specificQuestId = inputData.getString(EXTRA_IS_PULL_SPECIFIC_QUEST)
 
         sendSyncBroadcast(SyncStatus.ONGOING)
 
         try {
-            performSync(isFirstTime, specificQuestId)
+            performSync(isFirstTime, forceOverwriteLocal, specificQuestId)
         } catch (e: Exception) {
             Log.e("QuestSyncWorker", "Sync failed", e)
             sendSyncBroadcast(SyncStatus.OVER)
@@ -74,17 +90,36 @@ class QuestSyncWorker(
     override suspend fun getForegroundInfo(): ForegroundInfo {
         return createForegroundInfo(context)
     }
-    private suspend fun performSync(isFirstTime: Boolean, pullForSpecific: String?) {
+
+    private suspend fun performSync(
+        isFirstTime: Boolean,
+        forceOverwriteLocal: Boolean,
+        pullForSpecific: String?
+    ) {
         val userId = userRepository.getUserId()
-        Log.d("QuestSyncWorker", "Starting quest sync for $userId, firstTime: $isFirstTime")
+        Log.d("QuestSyncWorker", "Starting quest sync for $userId, firstTime=$isFirstTime, forceOverwrite=$forceOverwriteLocal")
 
         when {
+            forceOverwriteLocal -> performForceOverwriteFromRemote(userId)
             isFirstTime -> performFirstTimeSync(userId)
             pullForSpecific != null -> pushAndPullForSpecific(userId, pullForSpecific)
             else -> performRegularSync()
         }
 
         Log.d("QuestSyncWorker", "Quest sync completed successfully")
+    }
+
+    private suspend fun performForceOverwriteFromRemote(userId: String) {
+        val remoteQuests = Supabase.supabase
+            .postgrest["quests"]
+            .select {
+                filter { eq("user_id", userId) }
+            }
+            .decodeList<CommonQuestInfo>()
+
+        questRepository.clearAll()
+        questRepository.upsertAll(remoteQuests.map { it.copy(user_id = userId, synced = true) })
+        Log.d("QuestSyncWorker", "Force overwrite completed, replaced local with ${remoteQuests.size} remote quests")
     }
 
     private suspend fun performFirstTimeSync(userId: String) {
@@ -95,11 +130,13 @@ class QuestSyncWorker(
             }
             .decodeList<CommonQuestInfo>()
 
-        remoteQuests.forEach { quest ->
+        remoteQuests.forEach { remoteQuest ->
             try {
-                questRepository.upsertQuest(quest.copy(synced = true))
+                val localQuest = questRepository.getQuestById(remoteQuest.id)
+                val mergedQuest = resolveMergeQuest(localQuest, remoteQuest, userId)
+                questRepository.upsertQuest(mergedQuest)
             } catch (e: Exception) {
-                Log.e("QuestSyncWorker", "First-time sync failed $quest", e)
+                Log.e("QuestSyncWorker", "First-time sync failed $remoteQuest", e)
             }
         }
 

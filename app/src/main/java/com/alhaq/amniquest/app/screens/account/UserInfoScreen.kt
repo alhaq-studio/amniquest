@@ -128,7 +128,7 @@ class UserInfoViewModel @Inject constructor(
                 val profileFile = File(getApplication<Application>().filesDir, "profile")
                 profileFile.absolutePath
             } else {
-                "${BuildConfig.SUPABASE_URL}/storage/v1/object/public/profile/${userRepository.getUserId()}/profile"
+                "${BuildConfig.SUPABASE_URL}/storage/v1/object/public/amniquest-avatars/${userRepository.getUserId()}/profile"
             }
         } else null
     }
@@ -269,9 +269,9 @@ class UserInfoViewModel @Inject constructor(
 
     fun onForcePull() {
         if (!userInfo.isAnonymous) {
-            triggerProfileSync(application, true)
-            triggerQuestSync(application, true)
-            triggerStatsSync(application, true)
+            triggerProfileSync(application, isFirstLoginSync = true, forceOverwriteLocal = true)
+            triggerQuestSync(application, isFirstSync = true, forceOverwriteLocal = true)
+            triggerStatsSync(application, isFirstSync = true, forceOverwriteLocal = true)
         }
     }
 
@@ -294,6 +294,10 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
     var isImportPasswordDialogVisible by remember { mutableStateOf(false) }
     var pendingExportPassword by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var pendingImportContent by remember { mutableStateOf<String?>(null) }
+    var isCloudPullOptionsDialogVisible by remember { mutableStateOf(false) }
+    var isOverwriteWarningDialogVisible by remember { mutableStateOf(false) }
+    var pendingOverwriteAfterBackup by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var hasSavedBackupForOverwrite by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val isPrivacyModeEnabled = customizationInfo.habitPrivacyMode
 
     val backupLauncher = rememberLauncherForActivityResult(
@@ -301,21 +305,29 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
         onResult = { uri ->
             val pwd = pendingExportPassword
             pendingExportPassword = null
-            uri?.let { targetUri ->
-                viewModel.exportBackupToUri(targetUri, pwd) { result ->
-                    result.onSuccess { bytesWritten ->
-                        Toast.makeText(
-                            context,
-                            "Backup exported successfully ($bytesWritten bytes)",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }.onFailure { err ->
-                        Toast.makeText(
-                            context,
-                            "Failed to export backup: ${err.message ?: "Unknown error"}",
-                            Toast.LENGTH_LONG
-                        ).show()
+            if (uri == null) {
+                pendingOverwriteAfterBackup = false
+                return@rememberLauncherForActivityResult
+            }
+            viewModel.exportBackupToUri(uri, pwd) { result ->
+                result.onSuccess { bytesWritten ->
+                    Toast.makeText(
+                        context,
+                        "Backup exported successfully ($bytesWritten bytes)",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    if (pendingOverwriteAfterBackup) {
+                        pendingOverwriteAfterBackup = false
+                        hasSavedBackupForOverwrite = true
+                        isOverwriteWarningDialogVisible = true
                     }
+                }.onFailure { err ->
+                    pendingOverwriteAfterBackup = false
+                    Toast.makeText(
+                        context,
+                        "Failed to export backup: ${err.message ?: "Unknown error"}",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }
@@ -412,7 +424,44 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
                 pendingExportPassword = pwd.ifEmpty { null }
                 backupLauncher.launch("amniquest_backup.json")
             },
-            onDismiss = { isExportPasswordDialogVisible = false }
+            onDismiss = {
+                pendingOverwriteAfterBackup = false
+                isExportPasswordDialogVisible = false
+            }
+        )
+    }
+
+    if (isCloudPullOptionsDialogVisible) {
+        CloudPullOptionsDialog(
+            onMergeWithLocal = {
+                viewModel.mergeLocalDataToCloud { success ->
+                    Toast.makeText(
+                        context,
+                        if (success) "Merging cloud and local data..." else "Sync failed (check connectivity or account status)",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            onSelectOverwriteLocal = {
+                isOverwriteWarningDialogVisible = true
+            },
+            onDismiss = { isCloudPullOptionsDialogVisible = false }
+        )
+    }
+
+    if (isOverwriteWarningDialogVisible) {
+        OverwriteLocalWarningDialog(
+            hasCompletedLocalBackup = hasSavedBackupForOverwrite,
+            onBackupLocallyFirst = {
+                pendingOverwriteAfterBackup = true
+                isExportPasswordDialogVisible = true
+            },
+            onConfirmOverwrite = {
+                hasSavedBackupForOverwrite = false
+                viewModel.onForcePull()
+                Toast.makeText(context, "Overwriting local data from cloud...", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { isOverwriteWarningDialogVisible = false }
         )
     }
 
@@ -519,7 +568,12 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
                             }
                         },
                         onForcePull = {
-                            viewModel.onForcePull()
+                            if (userInfo.isAnonymous) {
+                                Toast.makeText(context, "Connect a cloud account first to pull data", Toast.LENGTH_SHORT).show()
+                            } else {
+                                hasSavedBackupForOverwrite = false
+                                isCloudPullOptionsDialogVisible = true
+                            }
                         },
                         onBackup = {
                             isExportPasswordDialogVisible = true
@@ -720,24 +774,34 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            TextButton(
-                                onClick = {
-                                    viewModel.mergeLocalDataToCloud { success ->
-                                        Toast.makeText(
-                                            context,
-                                            if (success) "Cloud sync completed" else "Sync failed",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = {
+                                        viewModel.mergeLocalDataToCloud { success ->
+                                            Toast.makeText(
+                                                context,
+                                                if (success) "Cloud sync completed" else "Sync failed",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
                                     }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Sync", fontSize = 12.sp)
                                 }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text("Force Cloud Sync", fontSize = 12.sp)
+                                TextButton(
+                                    onClick = {
+                                        hasSavedBackupForOverwrite = false
+                                        isCloudPullOptionsDialogVisible = true
+                                    }
+                                ) {
+                                    Text("Pull", fontSize = 12.sp)
+                                }
                             }
                         }
                     }
@@ -955,13 +1019,15 @@ private fun Menu(
                 expanded = false
             }
         )
-        DropdownMenuItem(
-            text = { Text("Force Pull from servers") },
-            onClick = {
-                onForcePull()
-                expanded = false
-            }
-        )
+        if (!isAnonymous) {
+            DropdownMenuItem(
+                text = { Text("Pull from Cloud") },
+                onClick = {
+                    onForcePull()
+                    expanded = false
+                }
+            )
+        }
     }
 
     if (isLogoutInfoVisible) {

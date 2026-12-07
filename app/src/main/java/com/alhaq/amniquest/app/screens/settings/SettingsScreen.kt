@@ -73,7 +73,9 @@ import com.alhaq.amniquest.BuildConfig
 import com.alhaq.amniquest.OnboardActivity
 import com.alhaq.amniquest.app.navigation.RootRoute
 import com.alhaq.amniquest.app.screens.account.BackupPasswordDialog
+import com.alhaq.amniquest.app.screens.account.CloudPullOptionsDialog
 import com.alhaq.amniquest.app.screens.account.GeminiKeyDialog
+import com.alhaq.amniquest.app.screens.account.OverwriteLocalWarningDialog
 import com.alhaq.amniquest.app.screens.account.ValidationEngineDialog
 import com.alhaq.amniquest.app.screens.game.InventoryItemInfoDialog
 import com.alhaq.amniquest.app.screens.quest.setup.ai_snap.model.ModelDownloadDialog
@@ -100,6 +102,10 @@ fun SettingsScreen(
     var isImportPasswordDialogVisible by remember { mutableStateOf(false) }
     var pendingExportPassword by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingImportContent by remember { mutableStateOf<String?>(null) }
+    var isCloudPullOptionsDialogVisible by remember { mutableStateOf(false) }
+    var isOverwriteWarningDialogVisible by remember { mutableStateOf(false) }
+    var pendingOverwriteAfterBackup by rememberSaveable { mutableStateOf(false) }
+    var hasSavedBackupForOverwrite by rememberSaveable { mutableStateOf(false) }
 
     var isGeminiKeyDialogVisible by remember { mutableStateOf(false) }
     var isValidationEngineDialogVisible by remember { mutableStateOf(false) }
@@ -112,21 +118,29 @@ fun SettingsScreen(
         onResult = { uri ->
             val pwd = pendingExportPassword
             pendingExportPassword = null
-            uri?.let { targetUri ->
-                viewModel.exportBackupToUri(targetUri, pwd) { result ->
-                    result.onSuccess { bytesWritten ->
-                        Toast.makeText(
-                            context,
-                            "Backup exported successfully ($bytesWritten bytes)",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }.onFailure { err ->
-                        Toast.makeText(
-                            context,
-                            "Failed to export backup: ${err.message ?: "Unknown error"}",
-                            Toast.LENGTH_LONG
-                        ).show()
+            if (uri == null) {
+                pendingOverwriteAfterBackup = false
+                return@rememberLauncherForActivityResult
+            }
+            viewModel.exportBackupToUri(uri, pwd) { result ->
+                result.onSuccess { bytesWritten ->
+                    Toast.makeText(
+                        context,
+                        "Backup exported successfully ($bytesWritten bytes)",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    if (pendingOverwriteAfterBackup) {
+                        pendingOverwriteAfterBackup = false
+                        hasSavedBackupForOverwrite = true
+                        isOverwriteWarningDialogVisible = true
                     }
+                }.onFailure { err ->
+                    pendingOverwriteAfterBackup = false
+                    Toast.makeText(
+                        context,
+                        "Failed to export backup: ${err.message ?: "Unknown error"}",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }
@@ -217,7 +231,49 @@ fun SettingsScreen(
                 pendingExportPassword = pwd.ifEmpty { null }
                 backupLauncher.launch("amniquest_backup.json")
             },
-            onDismiss = { isExportPasswordDialogVisible = false }
+            onDismiss = {
+                pendingOverwriteAfterBackup = false
+                isExportPasswordDialogVisible = false
+            }
+        )
+    }
+
+    if (isCloudPullOptionsDialogVisible) {
+        CloudPullOptionsDialog(
+            onMergeWithLocal = {
+                viewModel.syncCloudData { success ->
+                    Toast.makeText(
+                        context,
+                        if (success) "Merging cloud and local data..." else "Sync failed",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            onSelectOverwriteLocal = {
+                isOverwriteWarningDialogVisible = true
+            },
+            onDismiss = { isCloudPullOptionsDialogVisible = false }
+        )
+    }
+
+    if (isOverwriteWarningDialogVisible) {
+        OverwriteLocalWarningDialog(
+            hasCompletedLocalBackup = hasSavedBackupForOverwrite,
+            onBackupLocallyFirst = {
+                pendingOverwriteAfterBackup = true
+                isExportPasswordDialogVisible = true
+            },
+            onConfirmOverwrite = {
+                hasSavedBackupForOverwrite = false
+                viewModel.forceOverwriteFromCloud { success ->
+                    Toast.makeText(
+                        context,
+                        if (success) "Overwriting local data from cloud..." else "Pull failed",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            onDismiss = { isOverwriteWarningDialogVisible = false }
         )
     }
 
@@ -542,19 +598,14 @@ fun SettingsScreen(
                     } else {
                         OutlinedButton(
                             onClick = {
-                                viewModel.syncCloudData { success ->
-                                    Toast.makeText(
-                                        context,
-                                        if (success) "Cloud sync completed" else "Sync failed",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
+                                hasSavedBackupForOverwrite = false
+                                isCloudPullOptionsDialogVisible = true
                             },
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Force Cloud Sync")
+                            Text("Pull from Cloud")
                         }
                     }
 

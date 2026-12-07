@@ -64,6 +64,8 @@ import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.storage.FileUploadResponse
 import io.github.jan.supabase.storage.storage
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -112,7 +114,12 @@ class SetupProfileViewModel @Inject constructor(
             }else {
                 try {
                     Supabase.awaitSession()
-                    val userId = Supabase.supabase.auth.currentUserOrNull()?.id.toString()
+                    val userId = Supabase.supabase.auth.currentUserOrNull()?.id
+                    if (userId.isNullOrBlank()) {
+                        _errorMessage.value = "Session expired. Please sign in again."
+                        _isLoading.value = false
+                        return@launch
+                    }
 
                     val profile = Supabase.supabase.from("profiles")
                         .select {
@@ -123,23 +130,32 @@ class SetupProfileViewModel @Inject constructor(
                         .decodeSingleOrNull<UserInfo>()
 
                     if (profile != null) {
-                        userRepository.userInfo = profile
+                        userRepository.setUserInfoFromRemote(
+                            profile.copy(id = userId, isAnonymous = false, needsSync = false)
+                        )
                         if (profile.has_profile) {
                             _profileUrl.value =
-                                "${Supabase.url}/storage/v1/object/public/profile/$userId/profile"
+                                "${Supabase.url}/storage/v1/object/public/amniquest-avatars/$userId/profile"
                         }
                     } else {
-                        userRepository.userInfo.username =
-                            squashUserIdToUsername(userId).lowercase()
-                        Supabase.supabase.postgrest["profiles"].upsert(userRepository.userInfo)
+                        val initialProfile = userRepository.userInfo.copy(
+                            id = userId,
+                            username = userRepository.userInfo.username.ifBlank {
+                                squashUserIdToUsername(userId).lowercase()
+                            },
+                            isAnonymous = false,
+                            needsSync = false
+                        )
+                        Supabase.supabase.postgrest["profiles"].upsert(initialProfile)
+                        userRepository.setUserInfoFromRemote(initialProfile)
                     }
-                    userRepository.saveUserInfo()
 
                     _name.value = userRepository.userInfo.full_name
                     _username.value = userRepository.userInfo.username
                     _isLoading.value = false
-                }catch (e: Exception){
-                    _errorMessage.value = e.message.toString()
+                } catch (e: Exception) {
+                    _errorMessage.value = e.message ?: "Failed to load profile"
+                    _isLoading.value = false
                 }
             }
         }
@@ -212,7 +228,7 @@ class SetupProfileViewModel @Inject constructor(
                     }
 
                     Supabase.supabase.storage
-                        .from("profile")
+                        .from("amniquest-avatars")
                         .upload(
                             path = "$userId/profile",
                             data = avatarBytes,
@@ -222,17 +238,19 @@ class SetupProfileViewModel @Inject constructor(
                 } else {
                     null
                 }
-                userRepository.userInfo = userRepository.userInfo.copy(
+                val updatedProfile = userRepository.userInfo.copy(
                     id = userId,
                     username = _username.value,
                     full_name = _name.value,
                     has_profile = _profileUri.value != null || _profileUrl.value != null,
-                    isAnonymous = false
+                    isAnonymous = false,
+                    needsSync = false,
+                    last_updated = System.currentTimeMillis()
                 )
-                userRepository.saveUserInfo()
 
-                Log.d("SetupProfile", userRepository.userInfo.toString())
-                Supabase.supabase.postgrest["profiles"].upsert(userRepository.userInfo)
+                Log.d("SetupProfile", updatedProfile.toString())
+                Supabase.supabase.postgrest["profiles"].upsert(updatedProfile)
+                userRepository.setUserInfoFromRemote(updatedProfile)
 
                 _isLoading.value = false
                 _isProfileSetupDone.value = true
@@ -416,19 +434,15 @@ fun SetupProfileScreen(
 // Utility functions
 private suspend fun isUsernameTaken(username: String, id: String): Boolean {
     return try {
-        val result = Supabase.supabase
-            .from("profiles")
-            .select(columns = Columns.list("id")) {
-                filter {
-                    eq("username", username)
-                    neq("id", id)
-                }
-            }
-            .decodeList<UserInfo>()
-
-        result.isNotEmpty()
+        val isAvailable = Supabase.supabase.postgrest
+            .rpc(
+                function = "is_username_available",
+                parameters = buildJsonObject { put("candidate", username) }
+            )
+            .decodeAs<Boolean>()
+        !isAvailable
     } catch (e: Exception) {
-        println("Error checking username: ${e.message}")
+        Log.e("SetupProfile", "Error checking username availability: ${e.message}", e)
         true
     }
 }
@@ -447,7 +461,10 @@ private fun getBytesFromUri(context: Context, uri: Uri): ByteArray? {
 private fun squashUserIdToUsername(userId: String): String {
     val bytes = userId.toByteArray(Charsets.UTF_8)
     val base64 = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-    return base64.take(5) + "_" +System.currentTimeMillis().toString().take(3)  // first 5 chars
+        .filter { it.isLetterOrDigit() }
+    val prefix = base64.take(6).ifBlank { "user" }
+    val suffix = System.currentTimeMillis().toString().takeLast(4)
+    return "${prefix}_$suffix"
 }
 
 private fun copyFileFromUriToAppStorage(

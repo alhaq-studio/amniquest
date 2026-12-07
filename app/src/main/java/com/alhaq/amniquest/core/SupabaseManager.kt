@@ -62,7 +62,9 @@ object Supabase {
 //                defaultExternalAuthAction = ExternalAuthAction.CustomTabs()
             }
             install(Storage)
-            install(Postgrest)
+            install(Postgrest) {
+                defaultSchema = "amniquest"
+            }
         }
     }
 

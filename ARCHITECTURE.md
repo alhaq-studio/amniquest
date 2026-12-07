@@ -25,7 +25,7 @@ AmniQuest (Root)
 | **`:app`** | App | Presentation layer (Jetpack Compose), Navigation Host, ViewModels (unified `AiSnapQuestViewVM`), Room SQLite databases (`QuestDatabase`, `StatsDatabase`, `ReminderDatabase`, `WidgetDatabase`), Foreground `AppBlockerService`, WorkManager background workers (`FileDownloadWorker`, `BackupWorker`, `QuestSyncWorker`, `StatsSyncWorker`), AES-256 encrypted `BackupManager`, Supabase Client integration (`SupabaseManager`), AppWidget hosts, and Build Flavors (`play`, `fdroid`). | `:data`, `:core`, `:backend`, `:ai`, Room, Hilt, WorkManager, Supabase |
 | **`:core`** | Library | Core platform and domain utilities: screentime helper (`ScreenUsageStatsHelper`), hardware & accessibility managers (`AccessibilityManager`, `PermissionManager`, `AppListManager`, `SoundManager`, `Vibrator`), offline cryptographic licensing verification (`LicenseValidator` using ECDSA NIST P-256), time formatting (`TimeTools`, `UnitsFormatter`), and error logging (`ErrorLogger`). | `:data`, `kotlinx-datetime`, `serialization-json` |
 | **`:data`** | Library | Canonical domain data representations, quest configurations (`AiSnap`, `DeepFocus`), user profile contracts (`UserInfo`), screentime records (`ScreentimeStat`), game progression models (`Achievements`, `InventoryItem`, `Pet`, `StreakData`), and evaluation status enums (`AiEvaluationStep`). | `kotlinx-datetime`, `serialization-json`, Compose Material3 |
-| **`:backend`** | Library | Remote task validation endpoints, multimodal Gemini 2.5 Flash API client (`GeminiValidator`), external token generation (`GenerateExtIntToken`), and Supabase task validation bridge (`AiSnapValidator`). | `:data`, `:core`, Ktor, WorkManager |
+| **`:backend`** | Library | Multimodal Gemini 2.5 Flash BYOK API client (`GeminiValidator`), resilient model catalog & downloads (`FileDownloadWorker`), and BuildConfig credentials bridge. | `:data`, `:core`, Ktor, WorkManager |
 | **`:ai`** | Library | Native C++ SentencePiece tokenizer wrapper compiled via CMake and NDK with 16 KB page size alignment (`sentencepiece_jni.cpp`), mutex synchronization, model path caching, and Kotlin JNI bridge with SigLIP 2 image preprocessing (`OneShotTools.kt`). | Android NDK (r25c), CMake |
 
 ---
@@ -54,13 +54,13 @@ AmniQuest uses a two-dimensional product flavor strategy (`distribution`) to acc
    - Includes Google Play Billing Library (`com.android.billing:billing-ktx`) and Firebase Messaging (`com.google.firebase:firebase-messaging`).
    - Supports Google AICore system service (`com.google.ai.edge.aicore`) for local Gemini Nano reasoning, with automatic fallback to calibrated SigLIP 2 zero-shot vision validation when AICore is unavailable.
    - Fully supports on-device SigLIP 2 ONNX vision classification models (UINT8, INT8, Q4F16, FP16, FULL) and native SentencePiece C++ JNI.
-   - Supports user-configured Private Gemini API Key (`Gemini`) and Supabase Cloud Server validation.
+   - Supports user-configured Private Gemini API Key (`gemini_api`) and optional Supabase cloud sync (`amniquest` schema).
 
 2. **`fdroid` Flavor (`isFdroid = true`)**:
    - 100% Free and Open-Source Software (FOSS) compliant with zero proprietary GMS or Firebase SDKs.
    - Replaces Google Play Billing with F-Droid direct donation / free billing manager (`FdroidBillingManager.kt`) and uses `FdroidPushProvider.kt`.
    - Fully supports on-device SigLIP 2 ONNX vision classification models (UINT8, INT8, Q4F16, FP16, FULL) paired with native SentencePiece C++ JNI.
-   - Supports user-configured Private Gemini API Key and Supabase Cloud Server validation without requiring Google Play services.
+   - Supports user-configured Private Gemini API Key (`gemini_api`) and optional Supabase cloud sync (`amniquest` schema) without requiring Google Play services.
 
 ---
 
@@ -93,8 +93,14 @@ AmniQuest relies on an **Offline-First Synchronization Architecture** with local
 - **`ReminderDatabase`**: Manages scheduled alarm metadata and pending notifications (`ReminderData`).
 - **`WidgetDatabase`**: Maintains home screen widget configurations.
 
+### Isolated Supabase Cloud Sync (`amniquest` Schema)
+- **Dedicated Postgres Schema (`amniquest`)**: `SupabaseManager.kt` configures `Postgrest { defaultSchema = "amniquest" }` inside the shared Al-Haq Studio Supabase project (`jrgpmcomvibgklmvnxud`), completely isolated from AmniShield's `public.*` tables (`public.profiles`, `public.devices`, `public.sync_records`).
+- **Tables & Storage**: `amniquest.profiles`, `amniquest.quests` (full 24-column `CommonQuestInfo` schema), `amniquest.quest_stats`, `amniquest.ai_feedback`, hardened `SECURITY DEFINER` RPC `amniquest.is_username_available(TEXT)`, and dedicated Storage buckets `amniquest-avatars` (public read, owner write/delete) and `amniquest-ai-feedback` (private, owner read/write/delete).
+- **Zero-Conflict Identity & Cascade**: All `amniquest.*` tables enforce strict `auth.uid()` RLS (rejecting `anon` completely) and reference `auth.users(id) ON DELETE CASCADE` so account deletion purges AmniQuest data cleanly without touching AmniShield.
+- **Sync Workers & Force Pull**: `ProfileSyncWorker`, `QuestSyncWorker`, and `StatsSyncWorker` await `Supabase.awaitSession()` on startup, use `OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST`, pull full historical stats on new devices, and support true `forceOverwriteLocal` cloud-overwrites-local Force Pull from `UserInfoScreen`.
+
 ### Security & Encryption
-- **AES-256-CBC Backup Encryption**: Local database backups are exported using `PBKDF2` key derivation and `AES-256-CBC` encryption managed by `BackupManager.kt` and scheduled via `BackupWorker.kt`.
+- **AES-256-CBC Backup Encryption**: Local database backups are exported using `PBKDF2` key derivation and `AES-256-CBC` encryption managed by `BackupManager.kt` and scheduled via `BackupWorker.kt`. Restoring onto a signed-in account rebinds restored profile, quests, and stats to the active authenticated `userId` and flags them for cloud sync.
 - **Habit Privacy Mode**: Sensitive quest titles can be masked and locked behind Android Biometric Authentication (Fingerprint/Face/PIN) using `androidx.biometric`.
 
 ---
@@ -157,41 +163,41 @@ The AI verification pipeline is unified across all build variants via `app/src/m
                                              v
                            Check Validation Engine Preference
                                              |
-                 +---------------------------+---------------------------+
-                 |                           |                           |
-                 v                           v                           v
-           Engine = "local"           Engine = "gemini_api"        Engine = "cloud"
-                 |                           |                           |
-                 v                           v                           v
-         Model Selected from         Use User's Private           Retrieve Supabase
-          SigLIP 2 Catalog             Gemini API Key               Access Token
-                 |                           |                           |
-                 +---------------+           |                           |
-                 |               |           v                           v
-                 v               v       Direct API Call             Send to Cloud
-           SigLIP 2 ONNX    Gemini Nano   (Gemini 2.5 Flash)       Validation Endpoint
-            Zero-Shot        (AICore)            |                           |
-                 |               |               +-------------+-------------+
-                 |               v                             |
-                 |        Is AICore Active?                    |
-                 |           /       \                         |
-                 |         Yes        No                       |
-                 |          |          |                       |
-                 |          v          v                       |
-                 |       Prompt    Fallback                    |
-                 |       Gemini    to SigLIP 2                 |
-                 |        Nano     Zero-Shot                   |
-                 |          |          |                       |
-                 +----------+----------+                       |
-                            |                                  |
-                            v                                  v
-                  Return Validation Result <-------------------+
-                     (Valid / Invalid)
+                       +---------------------+---------------------+
+                       |                                           |
+                       v                                           v
+                 Engine = "local"                        Engine = "gemini_api"
+                       |                                           |
+                       v                                           v
+               Model Selected from                        Use User's Private
+                SigLIP 2 Catalog                            Gemini API Key
+                       |                                           |
+              +--------+--------+                                  |
+              |                 |                                  v
+              v                 v                           Direct API Call
+        SigLIP 2 ONNX      Gemini Nano                     (Gemini 2.5 Flash)
+         Zero-Shot          (AICore)                               |
+              |                 |                                  |
+              |                 v                                  |
+              |          Is AICore Active?                         |
+              |             /       \                              |
+              |           Yes        No                            |
+              |            |          |                            |
+              |            v          v                            |
+              |         Prompt    Fallback                         |
+              |         Gemini    to SigLIP 2                      |
+              |          Nano     Zero-Shot                        |
+              |            |          |                            |
+              +------------+----------+                            |
+                           |                                       |
+                           v                                       v
+                     Return Validation Result <--------------------+
+                        (Valid / Invalid)
 ```
 
 ### Supported Validation Engines & Model Catalog
 
-AmniQuest supports four distinct validation engines:
+AmniQuest supports three zero-server-intermediary validation engines (no third-party cloud verification server):
 
 1. **Local SigLIP 2 Zero-Shot Vision Engine (`local`)**:
    - Executes 100% locally on-device using ONNX Runtime (`onnxruntime-android`) and the native SentencePiece C++ JNI.
@@ -203,7 +209,7 @@ AmniQuest supports four distinct validation engines:
      - `SIGLIP2_UINT8` (`Unsigned 8-Bit (~350 MB)`): Experimental / Low Accuracy (Simple close-ups only).
    - Dynamic model resolution (`resolveModelCatalog`) preserves canonical precision labels and ordering when merging remote manifest versions, falling back immediately to the embedded catalog offline.
    - Zero-download local fallback automatically re-evaluates failed lower-precision attempts on `SIGLIP2_FP16` if it is already downloaded on disk, without initiating background downloads.
-   - Failure cards provide model-aware actionable tips and a 1-tap `Report AI Mismatch` workflow submitting diagnostic metadata and optional photo evidence to Supabase (`ai_feedback` / `ai_feedback_images`) with automatic Android Share Sheet fallback.
+   - Failure cards provide model-aware actionable tips and a 1-tap `Report AI Mismatch` workflow submitting diagnostic metadata and optional photo evidence to Supabase (`amniquest.ai_feedback` / `amniquest-ai-feedback`) with automatic Android Share Sheet fallback.
 
 2. **System Gemini Nano Engine (`gemini_nano`)**:
    - Evaluates verification prompts on supported Google Pixel and Samsung flagship devices using Google's system-level `AICore` client API (`LocalGeminiNanoValidator.kt`).
@@ -212,9 +218,6 @@ AmniQuest supports four distinct validation engines:
 
 3. **Private Gemini API Key Engine (`gemini_api`)**:
    - Directly calls Google's `Gemini 2.5 Flash` API endpoint (`GeminiValidator.kt`) using the user's personal API key stored in private preferences.
-
-4. **Cloud Server Validation Engine (`cloud`)**:
-   - Authenticates with Supabase JWT and transmits the photo payload to the remote task validation endpoint (`AiSnapValidator.kt`).
 
 ### Multi-Precision Tensor Extraction & Buffer Safety
 

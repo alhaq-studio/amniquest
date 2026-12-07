@@ -294,23 +294,39 @@ object BackupManager {
             statsRepository.deleteAll()
             widgetConfigDao.deleteAllConfigs()
 
-            // 2. Restore User Info
-            backupData.userInfo?.let {
-                val wasAnonymous = userRepository.userInfo.isAnonymous
-                it.isAnonymous = wasAnonymous
-                userRepository.userInfo = it
-                userRepository.coinsState.value = it.coins
-                userRepository.currentStreakState.value = it.streak.currentStreak
-                userRepository.activeBoostsState.value = it.active_boosts
-                userRepository.saveUserInfo(isSetLastUpdated = false)
+            // 2. Restore User Info (bind to active signed-in userId if authenticated)
+            val wasAnonymous = userRepository.userInfo.isAnonymous
+            val activeUserId = if (wasAnonymous) "" else userRepository.getUserId()
+
+            backupData.userInfo?.let { restoredUser ->
+                val boundUser = restoredUser.copy(
+                    id = if (activeUserId.isNotBlank()) activeUserId else restoredUser.id,
+                    isAnonymous = wasAnonymous,
+                    needsSync = !wasAnonymous
+                )
+                userRepository.setUserInfoFromRemote(boundUser)
+                if (!wasAnonymous) {
+                    userRepository.userInfo.needsSync = true
+                    userRepository.saveUserInfo(isSetLastUpdated = true)
+                }
             }
 
-            // 3. Restore Quests
-            questRepository.upsertAll(backupData.quests)
+            // 3. Restore Quests (rebound to active userId if signed in)
+            val boundQuests = if (activeUserId.isNotBlank()) {
+                backupData.quests.map { it.copy(user_id = activeUserId, synced = false) }
+            } else {
+                backupData.quests
+            }
+            questRepository.upsertAll(boundQuests)
 
-            // 4. Restore Stats
+            // 4. Restore Stats (rebound to active userId if signed in)
             backupData.stats.forEach { stat ->
-                statsRepository.upsertStats(stat)
+                val boundStat = if (activeUserId.isNotBlank()) {
+                    stat.copy(user_id = activeUserId, isSynced = false)
+                } else {
+                    stat
+                }
+                statsRepository.upsertStats(boundStat)
             }
 
             // 5. Restore Widgets

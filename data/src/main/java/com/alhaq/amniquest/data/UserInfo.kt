@@ -13,6 +13,7 @@ import com.alhaq.amniquest.data.game.InventoryItem
 import com.alhaq.amniquest.data.game.StreakData
 import java.time.Clock
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import kotlin.time.ExperimentalTime
 
@@ -73,7 +74,9 @@ object JavaInstantSerializer : KSerializer<Instant> {
     }
 
     override fun deserialize(decoder: Decoder): Instant {
-        return Instant.parse(decoder.decodeString())
+        val raw = decoder.decodeString().trim()
+        return runCatching { OffsetDateTime.parse(raw).toInstant() }
+            .getOrElse { Instant.parse(raw) }
     }
 }
 

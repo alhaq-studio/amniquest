@@ -142,6 +142,23 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun forceOverwriteFromCloud(onComplete: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            try {
+                if (!userRepository.userInfo.isAnonymous) {
+                    triggerProfileSync(getApplication(), isFirstLoginSync = true, forceOverwriteLocal = true)
+                    triggerQuestSync(getApplication(), isFirstSync = true, forceOverwriteLocal = true)
+                    triggerStatsSync(getApplication(), isFirstSync = true, forceOverwriteLocal = true)
+                    onComplete(true)
+                } else {
+                    onComplete(false)
+                }
+            } catch (_: Exception) {
+                onComplete(false)
+            }
+        }
+    }
+
     fun logOut(onLoggedOut: () -> Unit) {
         viewModelScope.launch {
             userRepository.signOut()

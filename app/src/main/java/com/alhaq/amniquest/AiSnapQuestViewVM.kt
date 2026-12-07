@@ -809,7 +809,7 @@ class AiSnapQuestViewVM @Inject constructor(
                         val ownerSegment = Supabase.currentUserIdOrNull() ?: "anonymous"
                         val objectPath = "$ownerSegment/${UUID.randomUUID()}.jpg"
                         Supabase.supabase.storage
-                            .from("ai_feedback_images")
+                            .from("amniquest-ai-feedback")
                             .upload(
                                 path = objectPath,
                                 data = imageBytes,

@@ -20,14 +20,141 @@ import com.alhaq.amniquest.core.Supabase
 import com.alhaq.amniquest.data.SyncStatus
 import com.alhaq.amniquest.data.UserInfo
 
-class ProfileSyncWorker(val appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext,
+internal data class ProfileSyncResolution(
+    val resolvedProfile: UserInfo,
+    val shouldPushToRemote: Boolean
+)
+
+internal fun resolveProfileSync(
+    local: UserInfo,
+    remote: UserInfo?,
+    userId: String,
+    isFirstTimeSync: Boolean,
+    forceOverwriteLocal: Boolean
+): ProfileSyncResolution {
+    if (remote == null) {
+        return ProfileSyncResolution(
+            resolvedProfile = local.copy(id = userId, isAnonymous = false, needsSync = false),
+            shouldPushToRemote = true
+        )
+    }
+
+    if (forceOverwriteLocal) {
+        return ProfileSyncResolution(
+            resolvedProfile = remote.copy(id = userId, isAnonymous = false, needsSync = false),
+            shouldPushToRemote = false
+        )
+    }
+
+    if (!isFirstTimeSync) {
+        // Regular sync: most recent mutation wins so intentional coin spends or app unblocks are preserved
+        val localIsNewerOrEqual = local.last_updated >= remote.last_updated
+        return if (localIsNewerOrEqual) {
+            ProfileSyncResolution(
+                resolvedProfile = local.copy(id = userId, isAnonymous = false, needsSync = false),
+                shouldPushToRemote = true
+            )
+        } else {
+            ProfileSyncResolution(
+                resolvedProfile = remote.copy(id = userId, isAnonymous = false, needsSync = false),
+                shouldPushToRemote = false
+            )
+        }
+    }
+
+    val localIsFreshDefault = local.xp == 0 &&
+            local.level == 1 &&
+            local.coins == 90 &&
+            !local.has_profile &&
+            local.streak.currentStreak == 0 &&
+            local.streak.longestStreak == 0
+
+    if (localIsFreshDefault) {
+        // Brand-new device connecting to an existing cloud account: pull full remote state cleanly
+        return ProfileSyncResolution(
+            resolvedProfile = remote.copy(id = userId, isAnonymous = false, needsSync = false),
+            shouldPushToRemote = false
+        )
+    }
+
+    val mergedInventory = HashMap(remote.inventory).apply {
+        local.inventory.forEach { (item, count) ->
+            this[item] = maxOf(this[item] ?: 0, count)
+        }
+    }
+    val mergedAchievements = (remote.achievements + local.achievements).distinct()
+    val mergedStreak = remote.streak.copy(
+        currentStreak = maxOf(remote.streak.currentStreak, local.streak.currentStreak),
+        longestStreak = maxOf(remote.streak.longestStreak, local.streak.longestStreak),
+        lastCompletedDate = maxOf(remote.streak.lastCompletedDate, local.streak.lastCompletedDate),
+        streakFailureHistory = remote.streak.streakFailureHistory + local.streak.streakFailureHistory
+    )
+    val mergedBlockedPackages = remote.blockedAndroidPackages.orEmpty() + local.blockedAndroidPackages.orEmpty()
+    val mergedUnlockedPackages = HashMap<String, Long>(remote.unlockedAndroidPackages.orEmpty()).apply {
+        local.unlockedAndroidPackages.orEmpty().forEach { (pkg, expiresAt) ->
+            this[pkg] = maxOf(this[pkg] ?: 0L, expiresAt)
+        }
+    }
+    val mergedFcmTokens = (remote.fcm_tokens + local.fcm_tokens).distinct()
+    val earliestCreatedOn = if (remote.created_on.isBefore(local.created_on)) remote.created_on else local.created_on
+
+    val preferRemoteBase = remote.last_updated >= local.last_updated ||
+            (!local.has_profile && remote.has_profile)
+    val base = if (preferRemoteBase) remote else local
+
+    val merged = base.copy(
+        id = userId,
+        username = base.username.ifBlank { remote.username.ifBlank { local.username } },
+        full_name = base.full_name.ifBlank { remote.full_name.ifBlank { local.full_name } },
+        has_profile = remote.has_profile || local.has_profile,
+        isAnonymous = false,
+        needsSync = false,
+        xp = maxOf(remote.xp, local.xp),
+        level = maxOf(remote.level, local.level),
+        coins = maxOf(remote.coins, local.coins),
+        inventory = mergedInventory,
+        achievements = mergedAchievements,
+        streak = mergedStreak,
+        blockedAndroidPackages = mergedBlockedPackages,
+        unlockedAndroidPackages = mergedUnlockedPackages,
+        fcm_tokens = mergedFcmTokens,
+        created_on = earliestCreatedOn,
+        last_updated = maxOf(remote.last_updated, local.last_updated)
+    )
+
+    val localContributedNewData = merged.xp != remote.xp ||
+            merged.level != remote.level ||
+            merged.coins != remote.coins ||
+            merged.streak != remote.streak ||
+            merged.inventory != remote.inventory ||
+            merged.achievements.size != remote.achievements.size ||
+            mergedBlockedPackages != remote.blockedAndroidPackages.orEmpty() ||
+            mergedUnlockedPackages != remote.unlockedAndroidPackages.orEmpty() ||
+            mergedFcmTokens.size != remote.fcm_tokens.size ||
+            merged.has_profile != remote.has_profile ||
+            merged.username != remote.username ||
+            merged.full_name != remote.full_name ||
+            !preferRemoteBase
+
+    return ProfileSyncResolution(
+        resolvedProfile = merged,
+        shouldPushToRemote = localContributedNewData
+    )
+}
+
+class ProfileSyncWorker(val appContext: Context, params: WorkerParameters) : CoroutineWorker(
+    appContext,
     params
 ) {
     override suspend fun doWork(): Result {
         val isFirstTimeSync = inputData.getBoolean(EXTRA_IS_FIRST_TIME, false)
+        val forceOverwriteLocal = inputData.getBoolean(EXTRA_FORCE_OVERWRITE_LOCAL, false)
 
         val entryPoint = EntryPointAccessors.fromApplication(applicationContext, UserRepositoryEntryPoint::class.java)
         val userRepository = entryPoint.userRepository()
+        if (!userRepository.userInfo.isAnonymous) {
+            Supabase.awaitSession()
+        }
         val userId = userRepository.getUserId()
 
         if (userRepository.userInfo.isAnonymous || userId.isBlank()) {
@@ -36,10 +163,10 @@ class ProfileSyncWorker(val appContext: Context, params: WorkerParameters) : Cor
             return Result.success()
         }
 
-        setForegroundAsync(createForegroundInfo(appContext))
+        runCatching { setForegroundAsync(createForegroundInfo(appContext)) }
 
         return try {
-            performSync(isFirstTimeSync, userRepository, userId)
+            performSync(isFirstTimeSync, forceOverwriteLocal, userRepository, userId)
             Log.d("ProfileSyncWorker", "Sync completed successfully")
             Result.success()
         } catch (e: Exception) {
@@ -55,14 +182,15 @@ class ProfileSyncWorker(val appContext: Context, params: WorkerParameters) : Cor
 
     private suspend fun performSync(
         isFirstTimeSync: Boolean,
+        forceOverwriteLocal: Boolean,
         userRepository: com.alhaq.amniquest.backed.repositories.UserRepository,
         userId: String
     ) {
-        Log.d("ProfileSyncWorker", "Starting sync for $userId")
+        Log.d("ProfileSyncWorker", "Starting sync for $userId (first=$isFirstTimeSync, forceOverwrite=$forceOverwriteLocal)")
 
         sendSyncBroadcast(SyncStatus.ONGOING)
 
-        if (userRepository.userInfo.needsSync || isFirstTimeSync) {
+        if (userRepository.userInfo.needsSync || isFirstTimeSync || forceOverwriteLocal) {
             val profileRemote = Supabase.supabase.from("profiles")
                 .select {
                     filter {
@@ -71,46 +199,18 @@ class ProfileSyncWorker(val appContext: Context, params: WorkerParameters) : Cor
                 }
                 .decodeSingleOrNull<UserInfo>()
 
-            if (profileRemote != null) {
-                val localIsDefault = userRepository.userInfo.xp == 0 && userRepository.userInfo.level == 1
-                val remoteHasProgress = profileRemote.xp > 0 || profileRemote.level > 1 || profileRemote.coins != 90 || profileRemote.has_profile
-                val shouldPullRemote = profileRemote.last_updated > userRepository.userInfo.last_updated ||
-                        (isFirstTimeSync && (remoteHasProgress || localIsDefault))
+            val resolution = resolveProfileSync(
+                local = userRepository.userInfo,
+                remote = profileRemote,
+                userId = userId,
+                isFirstTimeSync = isFirstTimeSync,
+                forceOverwriteLocal = forceOverwriteLocal
+            )
 
-                if (shouldPullRemote) {
-                    val mergedInfo = profileRemote.copy(
-                        id = userId,
-                        isAnonymous = false,
-                        needsSync = false,
-                        xp = maxOf(profileRemote.xp, userRepository.userInfo.xp),
-                        level = maxOf(profileRemote.level, userRepository.userInfo.level),
-                        coins = maxOf(profileRemote.coins, userRepository.userInfo.coins)
-                    )
-                    userRepository.userInfo = mergedInfo
-                    userRepository.saveUserInfo(isSetLastUpdated = false)
-                } else {
-                    userRepository.userInfo.id = userId
-                    userRepository.userInfo.isAnonymous = false
-                    if (profileRemote.xp > userRepository.userInfo.xp) {
-                        userRepository.userInfo.xp = profileRemote.xp
-                    }
-                    if (profileRemote.level > userRepository.userInfo.level) {
-                        userRepository.userInfo.level = profileRemote.level
-                    }
-                    if (profileRemote.coins > userRepository.userInfo.coins) {
-                        userRepository.userInfo.coins = profileRemote.coins
-                    }
-                    Supabase.supabase.postgrest["profiles"].upsert(userRepository.userInfo)
-                    userRepository.userInfo.needsSync = false
-                    userRepository.saveUserInfo(isSetLastUpdated = false)
-                }
-            } else {
-                userRepository.userInfo.id = userId
-                userRepository.userInfo.isAnonymous = false
-                Supabase.supabase.postgrest["profiles"].upsert(userRepository.userInfo)
-                userRepository.userInfo.needsSync = false
-                userRepository.saveUserInfo(isSetLastUpdated = false)
+            if (resolution.shouldPushToRemote) {
+                Supabase.supabase.postgrest["profiles"].upsert(resolution.resolvedProfile)
             }
+            userRepository.setUserInfoFromRemote(resolution.resolvedProfile)
         }
 
         sendSyncBroadcast(SyncStatus.OVER)
@@ -124,14 +224,18 @@ class ProfileSyncWorker(val appContext: Context, params: WorkerParameters) : Cor
 
     companion object {
         const val EXTRA_IS_FIRST_TIME = "is_first_time"
+        const val EXTRA_FORCE_OVERWRITE_LOCAL = "force_overwrite_local"
 
-        fun buildInputData(isFirstLoginPull: Boolean): Data {
+        fun buildInputData(
+            isFirstLoginPull: Boolean,
+            forceOverwriteLocal: Boolean = false
+        ): Data {
             return Data.Builder()
                 .putBoolean(EXTRA_IS_FIRST_TIME, isFirstLoginPull)
+                .putBoolean(EXTRA_FORCE_OVERWRITE_LOCAL, forceOverwriteLocal)
                 .build()
         }
     }
-
 }
 
 private fun createForegroundInfo(context: Context): ForegroundInfo {
@@ -148,7 +252,7 @@ private fun createForegroundInfo(context: Context): ForegroundInfo {
 
     val notification = NotificationCompat.Builder(context, channelId)
         .setContentTitle("Syncing profile")
-        .setContentText("Profile data is being synced with server…")
+        .setContentText("Profile data is being synced with server")
         .setSmallIcon(android.R.drawable.stat_notify_sync)
         .setOngoing(true)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -160,4 +264,3 @@ private fun createForegroundInfo(context: Context): ForegroundInfo {
         ForegroundInfo(69, notification)
     }
 }
-

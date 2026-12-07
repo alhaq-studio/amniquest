@@ -31,7 +31,7 @@ suspend fun fetchUrlContent(url: String): String? {
             response.body?.string()
         } catch (e: Exception) {
             Log.d("Error fetching url", e.toString())
-            null // Return null on error
+            null
         }
     }
 }
@@ -47,63 +47,80 @@ fun Context.isOnline(): Boolean {
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 }
 
-
-
-
-fun triggerProfileSync(context: Context, isFirstLoginSync:Boolean = false) {
+fun triggerProfileSync(
+    context: Context,
+    isFirstLoginSync: Boolean = false,
+    forceOverwriteLocal: Boolean = false
+) {
     try {
-        Log.d("Sync", "Syncing profile")
+        Log.d("Sync", "Syncing profile (first=$isFirstLoginSync, forceOverwrite=$forceOverwriteLocal)")
         val workRequest = OneTimeWorkRequestBuilder<ProfileSyncWorker>()
-            .setInputData(ProfileSyncWorker.buildInputData(isFirstLoginPull = isFirstLoginSync))
-            .setExpedited(OutOfQuotaPolicy.DROP_WORK_REQUEST)
+            .setInputData(
+                ProfileSyncWorker.buildInputData(
+                    isFirstLoginPull = isFirstLoginSync,
+                    forceOverwriteLocal = forceOverwriteLocal
+                )
+            )
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .build()
 
         WorkManager.getInstance(context)
             .enqueueUniqueWork("profile_sync", ExistingWorkPolicy.REPLACE, workRequest)
-    }catch (e: Exception){
-        Log.e("Error occured starting profile sync",e.stackTrace.toString())
+    } catch (e: Exception) {
+        Log.e("Sync", "Error starting profile sync: ${e.message}", e)
     }
 }
 
-
-fun triggerStatsSync(context: Context, isFirstSync: Boolean = false, pullAllForToday: Boolean = false) {
+fun triggerStatsSync(
+    context: Context,
+    isFirstSync: Boolean = false,
+    pullAllForToday: Boolean = false,
+    forceOverwriteLocal: Boolean = false
+) {
     try {
-        Log.d("Sync", "Syncing Stats")
+        Log.d("Sync", "Syncing stats (first=$isFirstSync, forceOverwrite=$forceOverwriteLocal)")
 
         val input = Data.Builder()
             .putBoolean(StatsSyncWorker.EXTRA_IS_FIRST_TIME, isFirstSync)
             .putBoolean(StatsSyncWorker.EXTRA_IS_PULL_FOR_TODAY, pullAllForToday)
+            .putBoolean(StatsSyncWorker.EXTRA_FORCE_OVERWRITE_LOCAL, forceOverwriteLocal)
             .build()
 
         val workRequest = OneTimeWorkRequestBuilder<StatsSyncWorker>()
-            .setExpedited(OutOfQuotaPolicy.DROP_WORK_REQUEST)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setInputData(input)
             .build()
 
         WorkManager.getInstance(context)
             .enqueueUniqueWork("stat_sync", ExistingWorkPolicy.REPLACE, workRequest)
-    }catch (e: Exception){
-    Log.e("Error occured starting stats sync",e.stackTrace.toString())
+    } catch (e: Exception) {
+        Log.e("Sync", "Error starting stats sync: ${e.message}", e)
+    }
 }
 
-}
-fun triggerQuestSync(context: Context, isFirstSync: Boolean = false, pullForQuest: String? = null) {
+fun triggerQuestSync(
+    context: Context,
+    isFirstSync: Boolean = false,
+    pullForQuest: String? = null,
+    forceOverwriteLocal: Boolean = false
+) {
     try {
-        Log.d("Sync", "Syncing Quest")
+        Log.d("Sync", "Syncing quests (first=$isFirstSync, forceOverwrite=$forceOverwriteLocal)")
 
         val input = Data.Builder()
             .putBoolean(QuestSyncWorker.EXTRA_IS_FIRST_TIME, isFirstSync)
+            .putBoolean(QuestSyncWorker.EXTRA_FORCE_OVERWRITE_LOCAL, forceOverwriteLocal)
 
         pullForQuest?.let { input.putString(QuestSyncWorker.EXTRA_IS_PULL_SPECIFIC_QUEST, it) }
 
         val workRequest = OneTimeWorkRequestBuilder<QuestSyncWorker>()
-            .setExpedited(OutOfQuotaPolicy.DROP_WORK_REQUEST)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setInputData(input.build())
             .build()
 
         WorkManager.getInstance(context)
             .enqueueUniqueWork("quest_sync", ExistingWorkPolicy.REPLACE, workRequest)
-    }catch (e: Exception){
-        Log.e("Error occured starting Quest sync",e.stackTrace.toString())
+    } catch (e: Exception) {
+        Log.e("Sync", "Error starting quest sync: ${e.message}", e)
     }
 }

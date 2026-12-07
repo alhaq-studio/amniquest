@@ -60,6 +60,7 @@ class StatsSyncWorker(
     companion object {
         const val EXTRA_IS_FIRST_TIME = "is_first_time"
         const val EXTRA_IS_PULL_FOR_TODAY = "is_today_pull"
+        const val EXTRA_FORCE_OVERWRITE_LOCAL = "force_overwrite_local"
     }
 
 
@@ -68,6 +69,9 @@ class StatsSyncWorker(
     }
     @OptIn(ExperimentalTime::class)
     override suspend fun doWork(): Result {
+        if (!userRepository.userInfo.isAnonymous) {
+            Supabase.awaitSession()
+        }
         val userId = userRepository.getUserId()
         if (userRepository.userInfo.isAnonymous || userId.isBlank()) {
             Log.d("StatsSyncWorker", "Skipping stats sync for anonymous user or empty id")
@@ -75,16 +79,18 @@ class StatsSyncWorker(
             return Result.success()
         }
 
-        setForegroundAsync(createForegroundInfo(context))
+        runCatching { setForegroundAsync(createForegroundInfo(context)) }
         val isFirstTime = inputData.getBoolean(EXTRA_IS_FIRST_TIME, false)
+        val forceOverwriteLocal = inputData.getBoolean(EXTRA_FORCE_OVERWRITE_LOCAL, false)
         val isPullForToday = inputData.getBoolean(EXTRA_IS_PULL_FOR_TODAY, false)
 
         sendSyncBroadcast(SyncStatus.ONGOING)
 
         try {
-            Log.d("StatsSyncWorker", "Starting stats sync for $userId, firstTime: $isFirstTime")
+            Log.d("StatsSyncWorker", "Starting stats sync for $userId, firstTime=$isFirstTime, forceOverwrite=$forceOverwriteLocal")
 
             when {
+                forceOverwriteLocal -> performForceOverwriteFromRemote(userId)
                 isFirstTime -> performFirstTimeSync(userId)
                 isPullForToday -> pullEverythingForToday(userId)
                 else -> performRegularSync()
@@ -101,23 +107,31 @@ class StatsSyncWorker(
         return Result.success()
     }
 
+    private suspend fun performForceOverwriteFromRemote(userId: String) {
+        val stats = Supabase.supabase
+            .postgrest["quest_stats"]
+            .select {
+                filter { eq("user_id", userId) }
+            }
+            .decodeList<StatsInfo>()
+
+        statsRepository.deleteAll()
+        stats.forEach { statsRepository.upsertStats(it.copy(user_id = userId, isSynced = true)) }
+        Log.d("StatsSyncWorker", "Force overwrite completed, replaced local with ${stats.size} remote stats")
+    }
+
     @OptIn(ExperimentalTime::class)
     private suspend fun performFirstTimeSync(userId: String) {
-        val today = kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.UTC).date
-        val startDate = userRepository.userInfo.created_on.toKotlinInstant().toLocalDateTime(TimeZone.UTC).date
-
         val stats = Supabase.supabase
             .postgrest["quest_stats"]
             .select {
                 filter {
                     eq("user_id", userId)
-                    gte("date", startDate.toString()) // inclusive start
-                    lte("date", today.toString())     // inclusive end
                 }
             }
             .decodeList<StatsInfo>()
 
-        stats.forEach { statsRepository.upsertStats(it.copy(isSynced = true)) }
+        stats.forEach { statsRepository.upsertStats(it.copy(user_id = userId, isSynced = true)) }
 
         // Push any local unSynced stats to cloud after pulling remote stats
         performRegularSync()
@@ -152,7 +166,7 @@ class StatsSyncWorker(
     private suspend fun pullEverythingForToday(userId: String) {
         val today = kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.UTC).date.toString()
         val lastStatDate = statsRepository.getLastStatDate()
-        val startDate = lastStatDate?.plus(1, DateTimeUnit.DAY)?.toString() ?: today
+        val startDate = lastStatDate?.toString() ?: today
 
         val stats = Supabase.supabase
             .postgrest["quest_stats"]
