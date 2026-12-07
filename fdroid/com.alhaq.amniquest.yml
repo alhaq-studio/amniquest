@@ -16,7 +16,7 @@ RepoType: git
 Repo: https://github.com/alhaq-studio/amniquest.git
 
 Builds:
-  - versionName: '0.0.1-fdroid'
+  - versionName: 0.0.1-fdroid
     versionCode: 1
     commit: v0.0.1
     subdir: app
@@ -31,5 +31,5 @@ Builds:
 
 AutoUpdateMode: None
 UpdateCheckMode: Tags ^v[0-9.]+$
-CurrentVersion: '0.0.1-fdroid'
+CurrentVersion: 0.0.1-fdroid
 CurrentVersionCode: 1
