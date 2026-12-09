@@ -447,5 +447,25 @@
     "category": "Health",
     "isFeatured": false,
     "selectableVerification": true
+  },
+  {
+    "id": "quran-daily-anchor",
+    "name": "Qur'an Daily Anchor",
+    "description": "Morning and evening anchor: remember death, repent now, count blessings, and review the day.",
+    "requirements": "none",
+    "color": "#1B7A43",
+    "integration": "WRITING_REFLECTION",
+    "category": "Faith",
+    "isFeatured": false
+  },
+  {
+    "id": "quran-journal",
+    "name": "Qur'an Journal",
+    "description": "Daily Qur'an journal: the ayah that struck you, your reflection, and an honest self-audit.",
+    "requirements": "none",
+    "color": "#1B7A43",
+    "integration": "WRITING_REFLECTION",
+    "category": "Faith",
+    "isFeatured": false
   }
 ]

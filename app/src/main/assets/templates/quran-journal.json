@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Qur'an Journal on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Qur'an Journal",
+    "instructions": "After today's Qur'an reading or review, write today's journal entry answering each question. Entries stay strictly on-device.",
+    "integration_id": "WRITING_REFLECTION",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      15,
+      22
+    ],
+    "startMinuteOfDay": 900,
+    "endMinuteOfDay": 1320,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Answer each question in order. 1) Which ayah struck you today? Write the surah and ayah. 2) What is your reflection on it, and what does it ask of you? 3) Self-audit: where do you stand today, and what is one thing you will change?",
+      "minWordCount": 30
+    },
+    "AiSnap": {
+      "taskDescription": "an open notebook with handwriting",
+      "features": []
+    }
+  }
+}

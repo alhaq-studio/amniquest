@@ -1,0 +1,37 @@
+{
+  "content": "I, #{userName}, pledge to complete Qur'an Daily Anchor on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Qur'an Daily Anchor",
+    "instructions": "Morning: remember death and answer the three morning questions. Evening, after Asr and before sleep: answer the three evening questions. Entries stay strictly on-device.",
+    "integration_id": "WRITING_REFLECTION",
+    "selected_days": [
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT",
+      "SUN"
+    ],
+    "time_range": [
+      5,
+      22
+    ],
+    "startMinuteOfDay": 300,
+    "endMinuteOfDay": 1320,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Answer each question in order. MORNING: 1) Remembering death: what does it stir in you this morning? 2) What is one thing you repent from now, and what is one small repair you will make today? 3) Name three blessings you are grateful for today. EVENING: 4) Did you delay repentance today? 5) Was your heart content today? 6) What is one act of worship you did with energy today?",
+      "minWordCount": 40
+    },
+    "AiSnap": {
+      "taskDescription": "an open notebook with handwriting",
+      "features": []
+    }
+  }
+}
