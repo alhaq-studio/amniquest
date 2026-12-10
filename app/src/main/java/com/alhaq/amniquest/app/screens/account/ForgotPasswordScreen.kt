@@ -30,14 +30,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import com.alhaq.amniquest.app.screens.account.login.AuthStep
 import com.alhaq.amniquest.app.screens.account.login.LoginViewModel
 
@@ -50,12 +56,16 @@ fun ForgotPasswordScreen(viewModel: LoginViewModel) {
 
     val focusManager = LocalFocusManager.current
     val scrollState = rememberScrollState()
+    val context = LocalContext.current
 
     val email by viewModel.email.collectAsState()
     val isEmailValid = viewModel.isEmailValid()
     val errorMessage by viewModel.errorMessage.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val forgetPasswordStep by viewModel.forgetPasswordStep.collectAsState()
+    val otpCode by viewModel.otpCode.collectAsState()
+    val newPassword by viewModel.newPassword.collectAsState()
+    val confirmNewPassword by viewModel.confirmNewPassword.collectAsState()
     val authStep = viewModel.authStep
 
     BackHandler {
@@ -133,7 +143,7 @@ fun ForgotPasswordScreen(viewModel: LoginViewModel) {
                 // Email step
                 ForgotPasswordStep.FORM -> {
                     Text(
-                        text = "Enter your email address and we'll send you a link to reset your password.",
+                        text = "Enter your email address and we'll send you a 6-digit recovery code to reset your password.",
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(bottom = 24.dp)
@@ -179,7 +189,7 @@ fun ForgotPasswordScreen(viewModel: LoginViewModel) {
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                         } else {
-                            Text("Send Password Reset Link")
+                            Text("Send Recovery Code")
                         }
                     }
                 }
@@ -187,28 +197,96 @@ fun ForgotPasswordScreen(viewModel: LoginViewModel) {
                 // Verification step
                 ForgotPasswordStep.VERIFICATION -> {
                     Text(
-                        text = "We've sent a verification link to",
+                        text = "We've sent a 6-digit recovery code to",
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
                     )
 
                     Text(
-                        text = email,
+                        text = email.trim(),
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.Bold
                         ),
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                    Text(
-                        text = "Please make sure to check the spam folder in case you don't find any emails from us.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center
+                    OutlinedTextField(
+                        value = otpCode,
+                        onValueChange = { viewModel.onOtpCodeChanged(it) },
+                        label = { Text("6-Digit Recovery Code") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Next
+                        )
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedTextField(
+                        value = newPassword,
+                        onValueChange = { viewModel.onNewPasswordChanged(it) },
+                        label = { Text("New Password") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Next
+                        )
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedTextField(
+                        value = confirmNewPassword,
+                        onValueChange = { viewModel.onConfirmNewPasswordChanged(it) },
+                        label = { Text("Confirm New Password") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { focusManager.clearFocus() }
+                        )
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Button(
+                        onClick = {
+                            viewModel.verifyRecoveryOtpAndResetPassword {
+                                Toast.makeText(context, "Password updated. Please sign in.", Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isLoading
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Text("Reset Password")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    TextButton(
+                        onClick = { viewModel.forgetPassword() },
+                        enabled = !isLoading,
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text("Resend code")
+                    }
 
                     // Back button
                     TextButton(

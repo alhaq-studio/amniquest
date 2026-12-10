@@ -1,0 +1,26 @@
+{
+  "content": "I, #{userName}, pledge to complete Daily Movement / Brisk Walk on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Daily Movement / Brisk Walk",
+    "instructions": "After Asr or lunch, put on shoes and step outside for a 2-minute start or 15-minute screen-free walk.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+    "time_range": [15, 19],
+    "startMinuteOfDay": 930,
+    "endMinuteOfDay": 1110,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "What did you notice during your screen-free walk today?",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "walking shoes or an outdoor footpath",
+      "features": []
+    }
+  }
+}

@@ -6,7 +6,7 @@
     "requirements": "Duolingo Account",
     "color": "#58CC02",
     "integration": "EXTERNAL_INTEGRATION",
-    "category": "Education",
+    "category": "Mind & Learning",
     "setupLink": "file:///android_asset/integrations/duolingo/setup.html",
     "isFeatured": true
   },
@@ -17,7 +17,7 @@
     "requirements": "GitHub Account",
     "color": "#3B82F6",
     "integration": "EXTERNAL_INTEGRATION",
-    "category": "Education",
+    "category": "Mind & Learning",
     "setupLink": "file:///android_asset/integrations/github/setup.html",
     "isFeatured": true
   },
@@ -28,7 +28,7 @@
     "requirements": "none",
     "color": "#EE5A65",
     "integration": "EXTERNAL_INTEGRATION",
-    "category": "Education",
+    "category": "Focus & Digital Detox",
     "setupLink": "file:///android_asset/integrations/pomodoro/setup.html",
     "isFeatured": true
   },
@@ -39,8 +39,10 @@
     "requirements": "A quiet space and study materials",
     "color": "#3F51B5",
     "integration": "DEEP_FOCUS",
-    "category": "Education",
-    "isFeatured": true
+    "category": "Focus & Digital Detox",
+    "isFeatured": true,
+    "twoMinVersion": "Sit at desk and work 2 uninterrupted minutes",
+    "cueText": "After morning coffee or Dhuhr"
   },
   {
     "id": "level-meditation",
@@ -49,7 +51,7 @@
     "requirements": "A quiet place to sit",
     "color": "#009688",
     "integration": "DEEP_FOCUS",
-    "category": "Mental Health",
+    "category": "Mind & Learning",
     "isFeatured": false
   },
   {
@@ -59,8 +61,10 @@
     "requirements": "A physical book",
     "color": "#795548",
     "integration": "AI_SNAP",
-    "category": "Education",
-    "isFeatured": true
+    "category": "Mind & Learning",
+    "isFeatured": true,
+    "twoMinVersion": "Read 2 pages of a beneficial book",
+    "cueText": "After Maghrib or before bed"
   },
   {
     "id": "visit-gym",
@@ -69,7 +73,7 @@
     "requirements": "Gym access or home weights",
     "color": "#FF5722",
     "integration": "AI_SNAP",
-    "category": "Fitness",
+    "category": "Body & Health",
     "isFeatured": false
   },
   {
@@ -79,7 +83,7 @@
     "requirements": "none",
     "color": "#2196F3",
     "integration": "AI_SNAP",
-    "category": "Household",
+    "category": "Daily Rhythm & Home",
     "isFeatured": false
   },
   {
@@ -89,7 +93,7 @@
     "requirements": "A physical notebook and pen",
     "color": "#9C27B0",
     "integration": "AI_SNAP",
-    "category": "Mental Health",
+    "category": "Mind & Learning",
     "isFeatured": false
   },
   {
@@ -99,7 +103,7 @@
     "requirements": "A clear glass of water",
     "color": "#03A9F4",
     "integration": "AI_SNAP",
-    "category": "Health",
+    "category": "Body & Health",
     "isFeatured": false
   },
   {
@@ -109,7 +113,7 @@
     "requirements": "none",
     "color": "#8BC34A",
     "integration": "AI_SNAP",
-    "category": "Fitness",
+    "category": "Body & Health",
     "isFeatured": false
   },
   {
@@ -119,7 +123,7 @@
     "requirements": "Bicycle",
     "color": "#FF9800",
     "integration": "AI_SNAP",
-    "category": "Fitness",
+    "category": "Body & Health",
     "isFeatured": false
   },
   {
@@ -129,7 +133,7 @@
     "requirements": "none",
     "color": "#4CAF50",
     "integration": "AI_SNAP",
-    "category": "Nature",
+    "category": "Body & Health",
     "isFeatured": false
   },
   {
@@ -139,7 +143,7 @@
     "requirements": "none",
     "color": "#2E7D32",
     "integration": "AI_SNAP",
-    "category": "Nature",
+    "category": "Body & Health",
     "isFeatured": false
   },
   {
@@ -149,7 +153,7 @@
     "requirements": "none",
     "color": "#607D8B",
     "integration": "AI_SNAP",
-    "category": "Nature",
+    "category": "Body & Health",
     "isFeatured": false
   },
   {
@@ -159,7 +163,7 @@
     "requirements": "none",
     "color": "#00BCD4",
     "integration": "AI_SNAP",
-    "category": "Nature",
+    "category": "Body & Health",
     "isFeatured": false
   },
   {
@@ -171,7 +175,9 @@
     "integration": "SWIFT_MARK",
     "category": "Faith & Reflection",
     "isFeatured": true,
-    "selectableVerification": true
+    "selectableVerification": true,
+    "twoMinVersion": "Make wudu and pray Fajr immediately",
+    "cueText": "When the Fajr alarm/adhan sounds"
   },
   {
     "id": "dhuhr-prayer",
@@ -248,7 +254,9 @@
     "integration": "SWIFT_MARK",
     "category": "Faith & Reflection",
     "isFeatured": false,
-    "selectableVerification": true
+    "selectableVerification": true,
+    "twoMinVersion": "Read 3 verses with focus",
+    "cueText": "After Fajr or Maghrib"
   },
   {
     "id": "morning-evening-adhkar",
@@ -259,7 +267,9 @@
     "integration": "SWIFT_MARK",
     "category": "Faith & Reflection",
     "isFeatured": false,
-    "selectableVerification": true
+    "selectableVerification": true,
+    "twoMinVersion": "Recite Ayat al-Kursi and the 3 Quls",
+    "cueText": "Right after Fajr and Asr prayers"
   },
   {
     "id": "shacharit-prayer",
@@ -400,7 +410,7 @@
     "requirements": "none",
     "color": "#16A34A",
     "integration": "WRITING_REFLECTION",
-    "category": "Daily Routine",
+    "category": "Mind & Learning",
     "isFeatured": true,
     "selectableVerification": true
   },
@@ -411,7 +421,7 @@
     "requirements": "none",
     "color": "#0284C7",
     "integration": "WRITING_REFLECTION",
-    "category": "Daily Routine",
+    "category": "Mind & Learning",
     "isFeatured": false,
     "selectableVerification": true
   },
@@ -422,9 +432,11 @@
     "requirements": "none",
     "color": "#DC2626",
     "integration": "SWIFT_MARK",
-    "category": "Daily Routine",
+    "category": "Focus & Digital Detox",
     "isFeatured": true,
-    "selectableVerification": true
+    "selectableVerification": true,
+    "twoMinVersion": "Keep phone untouched for first 10 minutes",
+    "cueText": "When silencing morning alarm"
   },
   {
     "id": "bedtime-wind-down",
@@ -433,9 +445,11 @@
     "requirements": "none",
     "color": "#475569",
     "integration": "SWIFT_MARK",
-    "category": "Daily Routine",
+    "category": "Focus & Digital Detox",
     "isFeatured": true,
-    "selectableVerification": true
+    "selectableVerification": true,
+    "twoMinVersion": "Plug phone across the room at 22:00",
+    "cueText": "At 22:00 wind-down cue"
   },
   {
     "id": "take-medication",
@@ -444,7 +458,7 @@
     "requirements": "none",
     "color": "#059669",
     "integration": "SWIFT_MARK",
-    "category": "Health",
+    "category": "Body & Health",
     "isFeatured": false,
     "selectableVerification": true
   },
@@ -455,8 +469,9 @@
     "requirements": "none",
     "color": "#1B7A43",
     "integration": "WRITING_REFLECTION",
-    "category": "Faith",
-    "isFeatured": false
+    "category": "Faith & Reflection",
+    "isFeatured": false,
+    "selectableVerification": true
   },
   {
     "id": "quran-journal",
@@ -465,7 +480,73 @@
     "requirements": "none",
     "color": "#1B7A43",
     "integration": "WRITING_REFLECTION",
-    "category": "Faith",
-    "isFeatured": false
+    "category": "Faith & Reflection",
+    "isFeatured": false,
+    "selectableVerification": true
+  },
+  {
+    "id": "evening-muhasabah-shukr",
+    "name": "Evening Muhasabah & Shukr",
+    "description": "After Isha: note 1 blessing (Shukr) and 1 small adjustment for tomorrow (Muhasabah).",
+    "requirements": "none",
+    "color": "#0F766E",
+    "integration": "WRITING_REFLECTION",
+    "category": "Faith & Reflection",
+    "isFeatured": true,
+    "selectableVerification": true,
+    "twoMinVersion": "Write 1 blessing + 1 tweak for tomorrow",
+    "cueText": "After Isha prayer"
+  },
+  {
+    "id": "evening-3-mit",
+    "name": "Evening 3-MIT Tomorrow Plan",
+    "description": "List your top 1-3 Most Important Tasks for tomorrow before closing your day.",
+    "requirements": "none",
+    "color": "#2563EB",
+    "integration": "WRITING_REFLECTION",
+    "category": "Mind & Learning",
+    "isFeatured": false,
+    "selectableVerification": true,
+    "twoMinVersion": "Write your #1 priority for tomorrow morning",
+    "cueText": "When closing workspace for the day"
+  },
+  {
+    "id": "morning-hydration",
+    "name": "Morning Hydration",
+    "description": "Drink 1 full glass of water right after waking up or after Fajr.",
+    "requirements": "none",
+    "color": "#0284C7",
+    "integration": "SWIFT_MARK",
+    "category": "Body & Health",
+    "isFeatured": true,
+    "selectableVerification": true,
+    "twoMinVersion": "Drink 1 full glass of water",
+    "cueText": "Right after waking up or Fajr"
+  },
+  {
+    "id": "daily-movement",
+    "name": "Daily Movement / Brisk Walk",
+    "description": "Take a 15-minute screen-free walk outdoors after Asr or lunch.",
+    "requirements": "none",
+    "color": "#16A34A",
+    "integration": "SWIFT_MARK",
+    "category": "Body & Health",
+    "isFeatured": false,
+    "selectableVerification": true,
+    "twoMinVersion": "Put on shoes and step outside for 2 minutes",
+    "cueText": "After Asr prayer or lunch"
+  },
+  {
+    "id": "workspace-reset",
+    "name": "2-Minute Workspace Reset",
+    "description": "Clear your desk or bed before ending your workday so tomorrow starts calm.",
+    "requirements": "none",
+    "color": "#D97706",
+    "integration": "SWIFT_MARK",
+    "category": "Daily Rhythm & Home",
+    "isFeatured": false,
+    "selectableVerification": true,
+    "twoMinVersion": "Clear 3 items off your desk or bed",
+    "cueText": "Before ending workday or after Dhuhr"
   }
 ]

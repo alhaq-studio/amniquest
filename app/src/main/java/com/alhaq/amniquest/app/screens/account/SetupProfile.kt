@@ -58,30 +58,46 @@ import androidx.lifecycle.viewModelScope
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
-import io.github.jan.supabase.postgrest.query.Columns
-import io.github.jan.supabase.storage.FileUploadResponse
-import io.github.jan.supabase.storage.storage
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import com.alhaq.amniquest.R
+import com.alhaq.amniquest.auth.UsernameValidator
+import com.alhaq.amniquest.backed.repositories.ProfileAvatarManager
 import com.alhaq.amniquest.backed.repositories.UserRepository
+import com.alhaq.amniquest.backed.triggerProfileSync
 import com.alhaq.amniquest.core.Supabase
+import com.alhaq.amniquest.core.core.utils.AppDiagnosticLogger
 import com.alhaq.amniquest.data.UserInfo
 import java.io.File
-import java.io.FileOutputStream
-import java.io.InputStream
 import java.util.Base64
 import javax.inject.Inject
 
+sealed class UsernameAvailability {
+    data object Idle : UsernameAvailability()
+    data object Checking : UsernameAvailability()
+    data object Available : UsernameAvailability()
+    data object Taken : UsernameAvailability()
+    data class Invalid(val reason: String) : UsernameAvailability()
+}
+
 @HiltViewModel
 class SetupProfileViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     val userRepository: UserRepository
 ) : ViewModel() {
     private val _name = MutableStateFlow("")
@@ -99,64 +115,104 @@ class SetupProfileViewModel @Inject constructor(
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
     private val _profileUri = MutableStateFlow<Uri?>(null)
     val profileUri: StateFlow<Uri?> = _profileUri.asStateFlow()
+
+    private val _localAvatarFile = MutableStateFlow<File?>(null)
+    val localAvatarFile: StateFlow<File?> = _localAvatarFile.asStateFlow()
+
+    private val _avatarVersion = MutableStateFlow(0L)
+    val avatarVersion: StateFlow<Long> = _avatarVersion.asStateFlow()
 
     private val _profileUrl = MutableStateFlow<String?>(null)
     val profileUrl: StateFlow<String?> = _profileUrl.asStateFlow()
 
+    private val _usernameAvailability = MutableStateFlow<UsernameAvailability>(UsernameAvailability.Idle)
+    val usernameAvailability: StateFlow<UsernameAvailability> = _usernameAvailability.asStateFlow()
+
+    private var availabilityJob: Job? = null
+    private var initialLoadedUsername: String = ""
+
     suspend fun initializeProfile() {
         viewModelScope.launch {
-            if (userRepository.userInfo.isAnonymous) {
-                _name.value = userRepository.userInfo.full_name
-                _username.value = userRepository.userInfo.username
+            // Load local profile and avatar immediately first
+            val localFile = ProfileAvatarManager.getLocalAvatarFile(appContext)
+            _localAvatarFile.value = localFile
+            _avatarVersion.value = localFile?.lastModified() ?: 0L
+            _name.value = userRepository.userInfo.full_name
+            _username.value = userRepository.userInfo.username
+            initialLoadedUsername = UsernameValidator.normalize(userRepository.userInfo.username)
+            _usernameAvailability.value = UsernameAvailability.Idle
+
+            if (userRepository.userInfo.isAnonymous || !userRepository.isCloudSyncEnabled()) {
                 _isLoading.value = false
-            }else {
-                try {
-                    Supabase.awaitSession()
-                    val userId = Supabase.supabase.auth.currentUserOrNull()?.id
-                    if (userId.isNullOrBlank()) {
-                        _errorMessage.value = "Session expired. Please sign in again."
-                        _isLoading.value = false
-                        return@launch
-                    }
+                return@launch
+            }
 
-                    val profile = Supabase.supabase.from("profiles")
-                        .select {
-                            filter {
-                                eq("id", userId)
-                            }
+            try {
+                Supabase.awaitSession()
+                val userId = Supabase.supabase.auth.currentUserOrNull()?.id
+                if (userId.isNullOrBlank()) {
+                    _isLoading.value = false
+                    return@launch
+                }
+
+                val profile = Supabase.supabase.from("profiles")
+                    .select {
+                        filter {
+                            eq("id", userId)
                         }
-                        .decodeSingleOrNull<UserInfo>()
+                    }
+                    .decodeSingleOrNull<UserInfo>()
 
-                    if (profile != null) {
+                if (profile != null) {
+                    if (!userRepository.userInfo.needsSync) {
                         userRepository.setUserInfoFromRemote(
                             profile.copy(id = userId, isAnonymous = false, needsSync = false)
                         )
-                        if (profile.has_profile) {
-                            _profileUrl.value =
-                                "${Supabase.url}/storage/v1/object/public/amniquest-avatars/$userId/profile"
-                        }
-                    } else {
-                        val initialProfile = userRepository.userInfo.copy(
-                            id = userId,
-                            username = userRepository.userInfo.username.ifBlank {
-                                squashUserIdToUsername(userId).lowercase()
-                            },
-                            isAnonymous = false,
-                            needsSync = false
-                        )
-                        Supabase.supabase.postgrest["profiles"].upsert(initialProfile)
-                        userRepository.setUserInfoFromRemote(initialProfile)
+                        _name.value = userRepository.userInfo.full_name
+                        _username.value = userRepository.userInfo.username
+                        initialLoadedUsername = UsernameValidator.normalize(userRepository.userInfo.username)
                     }
-
+                    if (profile.has_profile && _localAvatarFile.value == null) {
+                        val downloaded = withContext(Dispatchers.IO) {
+                            ProfileAvatarManager.downloadRemoteAvatar(appContext, userId)
+                        }
+                        if (downloaded) {
+                            val updatedLocal = ProfileAvatarManager.getLocalAvatarFile(appContext)
+                            _localAvatarFile.value = updatedLocal
+                            _avatarVersion.value = updatedLocal?.lastModified() ?: System.currentTimeMillis()
+                        } else {
+                            _profileUrl.value = ProfileAvatarManager.getRemotePublicUrl(userId)
+                        }
+                    }
+                } else {
+                    val initialProfile = userRepository.userInfo.copy(
+                        id = userId,
+                        username = userRepository.userInfo.username.ifBlank {
+                            squashUserIdToUsername(userId).lowercase()
+                        },
+                        isAnonymous = false,
+                        needsSync = false
+                    )
+                    Supabase.supabase.postgrest["profiles"].upsert(initialProfile)
+                    userRepository.setUserInfoFromRemote(initialProfile)
                     _name.value = userRepository.userInfo.full_name
                     _username.value = userRepository.userInfo.username
-                    _isLoading.value = false
-                } catch (e: Exception) {
-                    _errorMessage.value = e.message ?: "Failed to load profile"
-                    _isLoading.value = false
+                    initialLoadedUsername = UsernameValidator.normalize(userRepository.userInfo.username)
                 }
+            } catch (e: Exception) {
+                AppDiagnosticLogger.logWarning(
+                    "SetupProfile",
+                    "Could not refresh remote profile; using local profile: ${ProfileAvatarManager.sanitizeProfileError(e)}",
+                    e,
+                    appContext
+                )
+            } finally {
+                _isLoading.value = false
             }
         }
     }
@@ -164,99 +220,178 @@ class SetupProfileViewModel @Inject constructor(
     fun updateName(name: String) {
         _name.value = name
         _errorMessage.value = null
+        _statusMessage.value = null
     }
 
     fun updateUsername(username: String) {
-        val filtered = username.filter { ch -> ch.isLetterOrDigit() || ch == '_' }
-        if (filtered == username) {
-            _username.value = filtered.lowercase()
-            _errorMessage.value = null
+        val filtered = username.filter { ch -> ch.isLetterOrDigit() || ch == '_' }.take(24).lowercase()
+        _username.value = filtered
+        _errorMessage.value = null
+        _statusMessage.value = null
+
+        availabilityJob?.cancel()
+        val validationError = UsernameValidator.validate(filtered)
+        if (validationError != null) {
+            _usernameAvailability.value = UsernameAvailability.Invalid(validationError)
+            return
+        }
+        if (userRepository.userInfo.isAnonymous || filtered == initialLoadedUsername) {
+            _usernameAvailability.value = UsernameAvailability.Idle
+            return
+        }
+
+        _usernameAvailability.value = UsernameAvailability.Checking
+        availabilityJob = viewModelScope.launch {
+            delay(400)
+            val taken = isUsernameTaken(filtered)
+            if (_username.value == filtered) {
+                _usernameAvailability.value = if (taken) UsernameAvailability.Taken else UsernameAvailability.Available
+            }
         }
     }
 
     fun updateProfileImage(uri: Uri?) {
         _profileUri.value = uri
-        if (uri != null) {
-            _profileUrl.value = null
-        }
+        _errorMessage.value = null
+        _statusMessage.value = null
     }
 
     fun updateProfile(context: Context) {
-        if (_name.value.isBlank() || _username.value.isBlank()) {
+        val trimmedName = _name.value.trim()
+        val normalizedUsername = UsernameValidator.normalize(_username.value)
+        if (trimmedName.isBlank() || normalizedUsername.isBlank()) {
             _errorMessage.value = "Please fill in all fields."
+            return
+        }
+        if (trimmedName.length > 60) {
+            _errorMessage.value = "Full name must be 60 characters or fewer."
+            return
+        }
+        val validationError = UsernameValidator.validate(normalizedUsername)
+        if (validationError != null) {
+            _errorMessage.value = validationError
             return
         }
 
         _isLoading.value = true
-
-        if (userRepository.userInfo.isAnonymous) {
-            userRepository.userInfo.username = _username.value
-            userRepository.userInfo.full_name = _name.value
-            userRepository.userInfo.has_profile = _profileUri.value != null || _profileUrl.value != null || userRepository.userInfo.has_profile
-            if (_profileUri.value != null) {
-                copyFileFromUriToAppStorage(context, _profileUri.value!!)
-                userRepository.userInfo.last_updated = System.currentTimeMillis()
-            }
-            userRepository.saveUserInfo()
-            _isLoading.value = false
-            _isProfileSetupDone.value = true
-            return
-        }
+        _errorMessage.value = null
+        _statusMessage.value = null
 
         viewModelScope.launch {
-            try {
-                val userId = Supabase.supabase.auth.currentUserOrNull()!!.id
-
-                if (isUsernameTaken(_username.value, userId)) {
-                    _errorMessage.value = "This username has already been taken"
+            val pickedUri = _profileUri.value
+            if (pickedUri != null) {
+                val saveResult = withContext(Dispatchers.IO) {
+                    ProfileAvatarManager.saveAvatarFromUri(context, pickedUri)
+                }
+                if (saveResult.isFailure) {
+                    _errorMessage.value = ProfileAvatarManager.sanitizeProfileError(saveResult.exceptionOrNull())
                     _isLoading.value = false
                     return@launch
                 }
+                val savedFile = saveResult.getOrNull()
+                _localAvatarFile.value = savedFile
+                _avatarVersion.value = savedFile?.lastModified() ?: System.currentTimeMillis()
+                _profileUri.value = null
+            }
 
-                val avatarUrlResult: FileUploadResponse? = if (_profileUri.value != null) {
-                    val avatarBytes = getBytesFromUri(context, _profileUri.value!!)
-                    if (avatarBytes == null) {
-                        _errorMessage.value = "Failed to read image"
-                        _isLoading.value = false
-                        return@launch
-                    }
+            // 1. Always save locally first so profile edits and avatar are never lost
+            val hasProfile = _localAvatarFile.value != null || _profileUrl.value != null || userRepository.userInfo.has_profile
+            userRepository.saveLocalProfile(
+                fullName = trimmedName,
+                username = normalizedUsername,
+                hasProfile = hasProfile,
+                avatarChanged = pickedUri != null
+            )
 
-                    if (avatarBytes.size > 5 * 1024 * 1024) {
-                        _errorMessage.value = "Avatar file is too large (max 5MB)"
-                        _isLoading.value = false
-                        return@launch
-                    }
+            if (userRepository.userInfo.isAnonymous || !userRepository.isCloudSyncEnabled()) {
+                initialLoadedUsername = normalizedUsername
+                _usernameAvailability.value = UsernameAvailability.Idle
+                _statusMessage.value = "Profile saved on this device."
+                _isLoading.value = false
+                _isProfileSetupDone.value = true
+                return@launch
+            }
 
-                    Supabase.supabase.storage
-                        .from("amniquest-avatars")
-                        .upload(
-                            path = "$userId/profile",
-                            data = avatarBytes,
-                            options = {
-                                upsert = true
-                            })
-                } else {
-                    null
+            // 2. Sync to Supabase when signed in and cloud sync is enabled
+            try {
+                val userId = Supabase.awaitSession()
+                if (userId.isNullOrBlank()) {
+                    triggerProfileSync(context)
+                    initialLoadedUsername = normalizedUsername
+                    _statusMessage.value = "Profile saved locally. Cloud sync will run when online."
+                    _isLoading.value = false
+                    _isProfileSetupDone.value = true
+                    return@launch
                 }
+
+                if (normalizedUsername != initialLoadedUsername || initialLoadedUsername.isBlank()) {
+                    val claimResult = claimUsernameRpc(normalizedUsername)
+                    if (!claimResult.first) {
+                        val reason = claimResult.second.orEmpty()
+                        val isUniquenessConflict = reason.contains("taken", ignoreCase = true) ||
+                            reason.contains("23505") ||
+                            reason.contains("already", ignoreCase = true)
+                        if (isUniquenessConflict) {
+                            if (initialLoadedUsername.isNotBlank()) {
+                                userRepository.saveLocalProfile(
+                                    fullName = trimmedName,
+                                    username = initialLoadedUsername,
+                                    hasProfile = hasProfile,
+                                    avatarChanged = false
+                                )
+                            }
+                            _errorMessage.value = "This username is already taken."
+                            _usernameAvailability.value = UsernameAvailability.Taken
+                            _isLoading.value = false
+                            return@launch
+                        }
+                        throw IllegalStateException(reason.ifBlank { "Could not verify username with server" })
+                    }
+                }
+
+                if (userRepository.isAvatarPendingSync()) {
+                    val uploadResult = withContext(Dispatchers.IO) {
+                        ProfileAvatarManager.uploadLocalAvatar(context, userId)
+                    }
+                    if (uploadResult.isFailure) {
+                        val err = uploadResult.exceptionOrNull()
+                        AppDiagnosticLogger.logError("SetupProfile", "Avatar upload failed; queued for background sync", err, context)
+                        triggerProfileSync(context)
+                        initialLoadedUsername = normalizedUsername
+                        _statusMessage.value = "Saved locally. ${ProfileAvatarManager.sanitizeProfileError(err)}"
+                        _isLoading.value = false
+                        _isProfileSetupDone.value = true
+                        return@launch
+                    }
+                    userRepository.setAvatarPendingSync(false)
+                    _profileUrl.value = uploadResult.getOrNull()
+                }
+
                 val updatedProfile = userRepository.userInfo.copy(
                     id = userId,
-                    username = _username.value,
-                    full_name = _name.value,
-                    has_profile = _profileUri.value != null || _profileUrl.value != null,
+                    username = normalizedUsername,
+                    full_name = trimmedName,
+                    has_profile = hasProfile,
                     isAnonymous = false,
                     needsSync = false,
                     last_updated = System.currentTimeMillis()
                 )
 
-                Log.d("SetupProfile", updatedProfile.toString())
+                Log.d("SetupProfile", "Syncing profile for $userId")
                 Supabase.supabase.postgrest["profiles"].upsert(updatedProfile)
                 userRepository.setUserInfoFromRemote(updatedProfile)
-
+                initialLoadedUsername = normalizedUsername
+                _usernameAvailability.value = UsernameAvailability.Idle
+                _statusMessage.value = "Profile saved and synced."
                 _isLoading.value = false
                 _isProfileSetupDone.value = true
             } catch (e: Exception) {
-                _errorMessage.value = "Failed to update profile: ${e.message}"
+                AppDiagnosticLogger.logError("SetupProfile", "Profile sync failed; kept local save", e, context)
+                triggerProfileSync(context)
+                initialLoadedUsername = normalizedUsername
+                _statusMessage.value = "Saved locally. ${ProfileAvatarManager.sanitizeProfileError(e)}"
                 _isLoading.value = false
+                _isProfileSetupDone.value = true
             }
         }
     }
@@ -274,8 +409,12 @@ fun SetupProfileScreen(
     val isLoading by viewModel.isLoading.collectAsState()
     val isProfileSetupDone by viewModel.isProfileSetupDone.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
+    val statusMessage by viewModel.statusMessage.collectAsState()
     val profileUri by viewModel.profileUri.collectAsState()
+    val localAvatarFile by viewModel.localAvatarFile.collectAsState()
+    val avatarVersion by viewModel.avatarVersion.collectAsState()
     val profileUrl by viewModel.profileUrl.collectAsState()
+    val usernameAvailability by viewModel.usernameAvailability.collectAsState()
 
     val focusManager = LocalFocusManager.current
     val scrollState = rememberScrollState()
@@ -323,16 +462,19 @@ fun SetupProfileScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
+                val avatarData: Any = profileUri ?: localAvatarFile ?: profileUrl ?: R.drawable.baseline_person_24
+                val hasCustomAvatar = profileUri != null || localAvatarFile != null || profileUrl != null
                 Image(
                     painter = rememberAsyncImagePainter(
                         model = ImageRequest.Builder(LocalContext.current)
-                            .data(
-                                when {
-                                    profileUrl != null -> profileUrl
-                                    profileUri != null -> profileUri
-                                    else -> R.drawable.baseline_person_24
+                            .data(avatarData)
+                            .apply {
+                                if (hasCustomAvatar) {
+                                    val cacheKey = "${avatarData}_$avatarVersion"
+                                    memoryCacheKey(cacheKey)
+                                    diskCacheKey(cacheKey)
                                 }
-                            )
+                            }
                             .crossfade(true)
                             .error(R.drawable.baseline_person_24)
                             .placeholder(R.drawable.baseline_person_24)
@@ -345,14 +487,22 @@ fun SetupProfileScreen(
                         .clickable {
                             launcher.launch("image/*")
                         },
-                    colorFilter = if (profileUri == null && profileUrl == null)
+                    colorFilter = if (!hasCustomAvatar)
                         ColorFilter.tint(MaterialTheme.colorScheme.onSurface)
                     else
                         null,
                     contentScale = ContentScale.Crop,
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "Tap to change photo (max 512x512, 512 KB)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
 
                 OutlinedTextField(
                     value = name,
@@ -375,7 +525,18 @@ fun SetupProfileScreen(
                     value = username,
                     onValueChange = viewModel::updateUsername,
                     label = { Text("Username") },
+                    prefix = { Text("@") },
                     singleLine = true,
+                    isError = usernameAvailability is UsernameAvailability.Taken || usernameAvailability is UsernameAvailability.Invalid,
+                    supportingText = {
+                        when (val status = usernameAvailability) {
+                            UsernameAvailability.Idle -> Text("3-24 characters (letters, numbers, underscores)")
+                            UsernameAvailability.Checking -> Text("Checking availability...")
+                            UsernameAvailability.Available -> Text("Username is available", color = MaterialTheme.colorScheme.primary)
+                            UsernameAvailability.Taken -> Text("Username is already taken", color = MaterialTheme.colorScheme.error)
+                            is UsernameAvailability.Invalid -> Text(status.reason, color = MaterialTheme.colorScheme.error)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Text,
@@ -404,7 +565,7 @@ fun SetupProfileScreen(
                         }
                     }
                 } else {
-                    Text("Profile setup successful!")
+                    Text(statusMessage ?: "Profile saved!")
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
                         onClick = { navController?.navigateUp() },
@@ -432,7 +593,7 @@ fun SetupProfileScreen(
 }
 
 // Utility functions
-private suspend fun isUsernameTaken(username: String, id: String): Boolean {
+private suspend fun isUsernameTaken(username: String): Boolean {
     return try {
         val isAvailable = Supabase.supabase.postgrest
             .rpc(
@@ -447,14 +608,20 @@ private suspend fun isUsernameTaken(username: String, id: String): Boolean {
     }
 }
 
-private fun getBytesFromUri(context: Context, uri: Uri): ByteArray? {
+private suspend fun claimUsernameRpc(username: String): Pair<Boolean, String?> {
     return try {
-        context.contentResolver.openInputStream(uri)?.use { inputStream: InputStream ->
-            inputStream.readBytes()
-        }
+        val result = Supabase.supabase.postgrest
+            .rpc(
+                function = "claim_username",
+                parameters = buildJsonObject { put("new_username", username) }
+            )
+            .decodeAs<JsonObject>()
+        val ok = result["ok"]?.jsonPrimitive?.booleanOrNull == true
+        val error = result["error"]?.jsonPrimitive?.content
+        ok to error
     } catch (e: Exception) {
-        println("Error reading Uri: ${e.message}")
-        null
+        Log.e("SetupProfile", "Error claiming username: ${e.message}", e)
+        false to (e.message ?: "Failed to claim username")
     }
 }
 
@@ -465,25 +632,4 @@ private fun squashUserIdToUsername(userId: String): String {
     val prefix = base64.take(6).ifBlank { "user" }
     val suffix = System.currentTimeMillis().toString().takeLast(4)
     return "${prefix}_$suffix"
-}
-
-private fun copyFileFromUriToAppStorage(
-    context: Context,
-    uri: Uri,
-): File? {
-    return try {
-        val inputStream = context.contentResolver.openInputStream(uri) ?: return null
-        val destinationFile = File(context.filesDir, "profile")
-
-        FileOutputStream(destinationFile).use { outputStream ->
-            inputStream.use { input ->
-                input.copyTo(outputStream)
-            }
-        }
-
-        destinationFile
-    } catch (e: Exception) {
-        e.printStackTrace()
-        null
-    }
 }

@@ -1,0 +1,26 @@
+{
+  "content": "I, #{userName}, pledge to complete Evening 3-MIT Tomorrow Plan on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Evening 3-MIT Tomorrow Plan",
+    "instructions": "When closing your workday, write down your top 1-3 Most Important Tasks for tomorrow morning.",
+    "integration_id": "WRITING_REFLECTION",
+    "selected_days": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+    "time_range": [18, 21],
+    "startMinuteOfDay": 1080,
+    "endMinuteOfDay": 1260,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "What are your top 1-3 Most Important Tasks for tomorrow morning?",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "an open planner or notebook with a written to-do list",
+      "features": []
+    }
+  }
+}

@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -65,13 +64,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavController
@@ -161,7 +162,15 @@ fun SetupTemplate(controller: NavController, viewModel: TemplatesViewModel) {
         floatingActionButton = {
             if (!isLoading && templateContent != null) {
                 FloatingActionButton(
-                    onClick = { showSaveConfirmation = true },
+                    onClick = {
+                        if (viewModel.areAllVariablesFilled()) {
+                            viewModel.addToQuests {
+                                controller.popBackStack()
+                            }
+                        } else {
+                            showSaveConfirmation = true
+                        }
+                    },
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.baseline_check_24),
@@ -356,6 +365,9 @@ fun SetupTemplate(controller: NavController, viewModel: TemplatesViewModel) {
                     }
 
                     // Axis B: Locking / Blocking Enforcement & Daily Progression (composable on ALL templates)
+                    var showAdvancedLocking by remember(isHardLock, focusDuration, dailyShift) {
+                        mutableStateOf(isHardLock || focusDuration > 0 || dailyShift != 0)
+                    }
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -367,6 +379,26 @@ fun SetupTemplate(controller: NavController, viewModel: TemplatesViewModel) {
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showAdvancedLocking = !showAdvancedLocking },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Focus Lock & Progression (Optional)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (showAdvancedLocking) "Hide" else "Show",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            if (showAdvancedLocking) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -500,6 +532,7 @@ fun SetupTemplate(controller: NavController, viewModel: TemplatesViewModel) {
                                     steps = 5
                                 )
                             }
+                            }
                         }
                     }
 
@@ -605,46 +638,51 @@ private fun ClickableTemplateText(
             }
 
             if (variable != null) {
-                pushStringAnnotation(tag = "VARIABLE", annotation = varName)
-                withStyle(
-                    style = SpanStyle(
-                        color = if (!value.isNullOrBlank() && value != "Not set")
-                            MaterialTheme.colorScheme.primary
-                        else
-                            MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.SemiBold,
-                        textDecoration = TextDecoration.Underline,
-                        background = if (!value.isNullOrBlank() && value != "Not set")
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                        else
-                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
-                    )
-                ) {
-                    when (variable.type) {
-                        VariableType.daysOfWeek -> {
-                            val v = runCatching { json.decodeFromString<Set<DayOfWeek>>(displayText) }
-                                .getOrDefault(DayOfWeek.entries.toSet())
-                            displayText = if (v.size == 7) "Everyday" else v.joinToString(", ") { it.name }
-                        }
-                        VariableType.date -> {
-                            if (displayText == "9999-06-21") {
-                                displayText = "forever"
-                            }
-                        }
-                        VariableType.timeRange -> {
-                            val (s, e) = parseTimeRangeToMinutes(displayText, fallbackStartMin, fallbackEndMin)
-                            displayText = readableMinuteRange(s, e, is24Hr)
-                        }
-                        VariableType.text -> {}
-                        VariableType.number -> {}
-                        VariableType.appSelector -> {
-                            displayText = formatAppList(json.decodeFromString(displayText), context)
+                when (variable.type) {
+                    VariableType.daysOfWeek -> {
+                        val v = runCatching { json.decodeFromString<Set<DayOfWeek>>(displayText) }
+                            .getOrDefault(DayOfWeek.entries.toSet())
+                        displayText = if (v.size == 7) "Everyday" else v.joinToString(", ") { it.name }
+                    }
+                    VariableType.date -> {
+                        if (displayText == "9999-06-21") {
+                            displayText = "forever"
                         }
                     }
-                    displayText = variable.label + ": " + displayText
+                    VariableType.timeRange -> {
+                        val (s, e) = parseTimeRangeToMinutes(displayText, fallbackStartMin, fallbackEndMin)
+                        displayText = readableMinuteRange(s, e, is24Hr)
+                    }
+                    VariableType.text -> {}
+                    VariableType.number -> {}
+                    VariableType.appSelector -> {
+                        displayText = formatAppList(json.decodeFromString(displayText), context)
+                    }
+                }
+                displayText = variable.label + ": " + displayText
+
+                val linkStyle = SpanStyle(
+                    color = if (!value.isNullOrBlank() && value != "Not set")
+                        MaterialTheme.colorScheme.primary
+                    else
+                        MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.SemiBold,
+                    textDecoration = TextDecoration.Underline,
+                    background = if (!value.isNullOrBlank() && value != "Not set")
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+                    else
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
+                )
+                withLink(
+                    LinkAnnotation.Clickable(
+                        tag = varName,
+                        styles = TextLinkStyles(style = linkStyle)
+                    ) {
+                        onVariableClick(variable)
+                    }
+                ) {
                     append(displayText)
                 }
-                pop()
             } else {
                 append(match.value)
             }
@@ -655,22 +693,13 @@ private fun ClickableTemplateText(
         }
     }
 
-    ClickableText(
+    Text(
         text = annotatedString,
         style = MaterialTheme.typography.bodyLarge.copy(
             color = MaterialTheme.colorScheme.onSurface,
             lineHeight = MaterialTheme.typography.bodyLarge.lineHeight * 1.3
         ),
-        modifier = Modifier.fillMaxWidth(),
-        onClick = { offset ->
-            annotatedString.getStringAnnotations(tag = "VARIABLE", start = offset, end = offset)
-                .firstOrNull()?.let { annotation ->
-                    val variable = variables.find { it.name == annotation.item }
-                    if (variable != null) {
-                        onVariableClick(variable)
-                    }
-                }
-        }
+        modifier = Modifier.fillMaxWidth()
     )
 }
 

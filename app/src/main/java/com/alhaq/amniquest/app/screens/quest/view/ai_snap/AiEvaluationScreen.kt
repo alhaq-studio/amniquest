@@ -124,26 +124,22 @@ fun AiEvaluationScreen(
         }
         AiMismatchFeedbackDialog(
             diagnosticPreview = diagnosticPreview,
-            hasCapturedPhoto = photoFile.exists(),
             isSubmitting = isSubmittingFeedback,
             onDismiss = { if (!isSubmittingFeedback) showFeedbackDialog = false },
-            onSubmit = { userNote, attachPhoto ->
+            onSubmit = { userNote ->
                 viewModel.submitAiMismatchFeedback(
                     userNote = userNote,
-                    attachPhoto = attachPhoto,
                     callerContext = context
                 ) {
                     showFeedbackDialog = false
                 }
             },
-            onShareDirectly = { userNote, attachPhoto ->
+            onShareDirectly = { userNote ->
                 val report = viewModel.buildAiMismatchDiagnosticPreview(
-                    userNote = userNote,
-                    attachPhoto = attachPhoto
+                    userNote = userNote
                 )
                 viewModel.shareAiMismatchReportViaIntent(
                     report = report,
-                    attachPhoto = attachPhoto,
                     callerContext = context
                 )
                 showFeedbackDialog = false
@@ -632,13 +628,11 @@ fun ScanningImageCard(
 @Composable
 private fun AiMismatchFeedbackDialog(
     diagnosticPreview: AiMismatchReport,
-    hasCapturedPhoto: Boolean,
     isSubmitting: Boolean,
     onDismiss: () -> Unit,
-    onSubmit: (userNote: String, attachPhoto: Boolean) -> Unit,
-    onShareDirectly: (userNote: String, attachPhoto: Boolean) -> Unit
+    onSubmit: (userNote: String) -> Unit,
+    onShareDirectly: (userNote: String) -> Unit
 ) {
-    var attachPhoto by remember(hasCapturedPhoto) { mutableStateOf(hasCapturedPhoto) }
     var userNote by remember { mutableStateOf("") }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -663,7 +657,7 @@ private fun AiMismatchFeedbackDialog(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Review the diagnostic summary below before sending. Nothing is uploaded unless you submit.",
+                    text = "Review the diagnostic metadata below before sending. Photos are never uploaded — reports include metadata and your note only.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -717,39 +711,6 @@ private fun AiMismatchFeedbackDialog(
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(
-                            enabled = hasCapturedPhoto && !isSubmitting,
-                            role = Role.Checkbox
-                        ) {
-                            attachPhoto = !attachPhoto
-                        }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = attachPhoto && hasCapturedPhoto,
-                        onCheckedChange = if (hasCapturedPhoto && !isSubmitting) {
-                            { checked -> attachPhoto = checked }
-                        } else null,
-                        enabled = hasCapturedPhoto && !isSubmitting
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (hasCapturedPhoto) {
-                            "Attach quest photo (AI_SNAP_PIC) to help fix this task"
-                        } else {
-                            "Attach quest photo (no photo available)"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
                     value = userNote,
                     onValueChange = { userNote = it },
@@ -761,7 +722,7 @@ private fun AiMismatchFeedbackDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(
-                    onClick = { onSubmit(userNote, attachPhoto && hasCapturedPhoto) },
+                    onClick = { onSubmit(userNote) },
                     enabled = !isSubmitting,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -790,7 +751,7 @@ private fun AiMismatchFeedbackDialog(
                         Text("Cancel")
                     }
                     TextButton(
-                        onClick = { onShareDirectly(userNote, attachPhoto && hasCapturedPhoto) },
+                        onClick = { onShareDirectly(userNote) },
                         enabled = !isSubmitting
                     ) {
                         Text("Share via App")

@@ -305,10 +305,9 @@ class AiSnapQuestViewVMTest {
         vm.lastConfidenceSummary.value = "grass: 2.0%, hand: 90.0%"
         vm.results.value = TaskValidationClient.ValidationResult(false, "Below threshold")
 
-        // No photo on disk -> photo_attached must be false even when attachPhoto = true
+        // Metadata-only AI mismatch report: photo_attached and photo_storage_path must always be false/null
         val previewWithoutPhoto = vm.buildAiMismatchDiagnosticPreview(
             userNote = "  hand and feet on grass  ",
-            attachPhoto = true,
             includeUserId = false
         )
         assertEquals("", previewWithoutPhoto.quest_title)
@@ -320,9 +319,10 @@ class AiSnapQuestViewVMTest {
         assertEquals("Below threshold", previewWithoutPhoto.failure_reason)
         assertEquals("hand and feet on grass", previewWithoutPhoto.user_note)
         assertFalse(previewWithoutPhoto.photo_attached)
+        assertNull(previewWithoutPhoto.photo_storage_path)
         assertNull(previewWithoutPhoto.user_id)
 
-        // Create photo on disk + set commonQuestInfo
+        // Even when photo exists on disk, reports remain strictly text/metadata-only
         File(tempDir, AI_SNAP_PIC).writeBytes(byteArrayOf(1, 2, 3))
         vm.setCommonQuest(
             CommonQuestInfo(
@@ -336,16 +336,13 @@ class AiSnapQuestViewVMTest {
         vm.lastEvaluatedEngine.value = "local"
         vm.lastEvaluatedModelId.value = FP16_MODEL_ID
 
-        val previewWithPhoto = vm.buildAiMismatchDiagnosticPreview(
-            userNote = "clear daylight",
-            attachPhoto = true
+        val previewWithPhotoOnDisk = vm.buildAiMismatchDiagnosticPreview(
+            userNote = "clear daylight"
         )
-        assertEquals("Morning Grass", previewWithPhoto.quest_title)
-        assertEquals(FP16_MODEL_ID, previewWithPhoto.model_id)
-        assertTrue(previewWithPhoto.photo_attached)
-
-        val previewOptOut = vm.buildAiMismatchDiagnosticPreview(attachPhoto = false)
-        assertFalse(previewOptOut.photo_attached)
+        assertEquals("Morning Grass", previewWithPhotoOnDisk.quest_title)
+        assertEquals(FP16_MODEL_ID, previewWithPhotoOnDisk.model_id)
+        assertFalse(previewWithPhotoOnDisk.photo_attached)
+        assertNull(previewWithPhotoOnDisk.photo_storage_path)
     }
 
     @Test

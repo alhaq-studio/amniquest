@@ -1,0 +1,26 @@
+{
+  "content": "I, #{userName}, pledge to complete Morning Hydration on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Morning Hydration",
+    "instructions": "Right after waking up (or after Fajr), drink 1 full glass of water.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+    "time_range": [6, 9],
+    "startMinuteOfDay": 360,
+    "endMinuteOfDay": 540,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "Note how you feel after starting your morning hydrated.",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "a glass or bottle of water",
+      "features": []
+    }
+  }
+}

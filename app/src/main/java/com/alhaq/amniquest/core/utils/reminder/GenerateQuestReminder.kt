@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.alhaq.amniquest.core.Supabase
+import com.alhaq.amniquest.core.utils.managers.QuestHelper
 import com.alhaq.amniquest.core.utils.reminder.streak.getLine
 import com.alhaq.amniquest.data.CommonQuestInfo
 import com.alhaq.amniquest.data.ReminderData
@@ -17,12 +18,43 @@ import com.alhaq.amniquest.core.core.utils.getCurrentDate
 import com.alhaq.amniquest.core.core.utils.unixToReadable
 import java.io.BufferedReader
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Calendar
 import java.util.Locale
 import kotlin.random.Random
 
+private fun openingBody(quest: CommonQuestInfo): String =
+    quest.instructions.trim().takeIf { it.isNotBlank() }?.take(120)
+        ?: "Your scheduled window is open. Start with the 2-minute version."
+
+private fun isReminderFaded(quest: CommonQuestInfo, context: Context): Boolean {
+    val prefs = context.getSharedPreferences("reminder_prefs", Context.MODE_PRIVATE)
+    return prefs.getBoolean("fade_reminders_${quest.id}", false)
+}
+
+private fun isInQuietHours(timeMillis: Long, context: Context): Boolean {
+    val prefs = context.getSharedPreferences("reminder_prefs", Context.MODE_PRIVATE)
+    if (!prefs.getBoolean("quiet_hours_enabled", true)) return false
+    val quietStartMin = prefs.getInt("quiet_start_min", 22 * 60 + 30)
+    val quietEndMin = prefs.getInt("quiet_end_min", 5 * 60)
+    val cal = Calendar.getInstance().apply { this.timeInMillis = timeMillis }
+    val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    return if (quietStartMin < quietEndMin) {
+        minuteOfDay in quietStartMin until quietEndMin
+    } else {
+        minuteOfDay >= quietStartMin || minuteOfDay < quietEndMin
+    }
+}
+
 fun generateQuestReminder(context: Context, quest: CommonQuestInfo) {
     val dao = ReminderDatabaseProvider.getInstance(context).reminderDao()
+    if (isReminderFaded(quest, context)) {
+        CoroutineScope(Dispatchers.IO).launch {
+            dao.deleteByQuestId(quest.id)
+            NotificationScheduler(context).cancelReminder(quest.id.hashCode())
+        }
+        return
+    }
     val userId = Supabase.supabase.auth.currentAccessTokenOrNull().toString()
 
     val sdf = SimpleDateFormat("yyyyMMdd", Locale.getDefault())
@@ -53,16 +85,20 @@ fun generateQuestReminder(context: Context, quest: CommonQuestInfo) {
         } while (quest.selected_days.isNotEmpty() && nextDayEnum !in quest.selected_days)
 
         val nextDay = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(nextDayCal.time)
-
-        val (startHour, endHour) = quest.time_range
+        val nextLocalDate = LocalDate.of(
+            nextDayCal.get(Calendar.YEAR),
+            nextDayCal.get(Calendar.MONTH) + 1,
+            nextDayCal.get(Calendar.DAY_OF_MONTH)
+        )
+        val (startMin, endMin) = QuestHelper.effectiveWindowMinutes(quest, nextLocalDate)
         val reminderTimeCal = Calendar.getInstance().apply {
             time = nextDayCal.time
-            if (startHour == 0 && endHour == 24) {
+            if (startMin == 0 && endMin >= 1440) {
                 set(Calendar.HOUR_OF_DAY, Random.nextInt(7, 11))
                 set(Calendar.MINUTE, Random.nextInt(0, 60))
             } else {
-                set(Calendar.HOUR_OF_DAY, startHour)
-                set(Calendar.MINUTE, 0)
+                set(Calendar.HOUR_OF_DAY, startMin / 60)
+                set(Calendar.MINUTE, startMin % 60)
             }
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
@@ -73,8 +109,8 @@ fun generateQuestReminder(context: Context, quest: CommonQuestInfo) {
         val nextReminder = ReminderData(
             quest_id = quest.id,
             timeMillis = reminderTime,
-            description = "Reminder: ${quest.title}",
-            title = getAQuote(context).toString(),
+            title = quest.title,
+            description = openingBody(quest),
             date = nextDay,
             count = 1
         )
@@ -88,7 +124,8 @@ fun generateQuestReminder(context: Context, quest: CommonQuestInfo) {
         val existing = dao.getRemindersByQuestId(quest.id)
         val todayDayOfWeek = Calendar.getInstance().convertToDayOfWeek()
         if (quest.selected_days.isNotEmpty() && todayDayOfWeek !in quest.selected_days) {
-            Log.d("Reminder", "Quest ${quest.id} not scheduled today ($todayDayOfWeek not in ${quest.selected_days})")
+            Log.d("Reminder", "Quest ${quest.id} not scheduled today ($todayDayOfWeek); scheduling next valid day.")
+            scheduleNextDayReminder()
             return@launch
         }
         // Clear any reminders if quest already completed today
@@ -112,10 +149,11 @@ fun generateQuestReminder(context: Context, quest: CommonQuestInfo) {
         }
         quest.selected_days
 
-        val (startHour, endHour) = quest.time_range
+        val (startMin, endMin) = QuestHelper.effectiveWindowMinutes(quest)
+        val closingBody = getNextLine() ?: "Window closing soon. Start with the 2-minute step."
         var reminder: ReminderData? = null
 
-        if (startHour == 0 && endHour == 24) {
+        if (startMin == 0 && endMin >= 1440) {
             // --- All-day quest ---
             val morningTime = Calendar.getInstance().apply {
                 set(Calendar.HOUR_OF_DAY, Random.nextInt(7, 11))
@@ -133,59 +171,62 @@ fun generateQuestReminder(context: Context, quest: CommonQuestInfo) {
 
             when (currentCount) {
                 0 -> {
-                    reminder = if (isFuture(morningTime)) {
+                    reminder = if (isFuture(morningTime) && !isInQuietHours(morningTime, context)) {
                         ReminderData(
                             quest_id = quest.id,
                             timeMillis = morningTime,
-                            description = "Reminder: ${quest.title}",
-                            title = getAQuote(context).toString(),
+                            title = quest.title,
+                            description = openingBody(quest),
                             date = today,
                             count = 1
                         )
-                    } else if (isFuture(eveningTime)) {
-                        // First reminder already missed → schedule second directly
+                    } else if (isFuture(eveningTime) && !isInQuietHours(eveningTime, context)) {
+                        // First reminder already missed -> schedule second directly
                         ReminderData(
                             quest_id = quest.id,
                             timeMillis = eveningTime,
-                            description = "Ending soon: ${quest.title}",
-                            title = getNextLine().toString(),
+                            title = quest.title,
+                            description = closingBody,
                             date = today,
                             count = 2
                         )
                     } else {
-                        // Both times have passed, schedule for next day
+                        // Both times have passed or fall in quiet hours, schedule for next day
                         scheduleNextDayReminder()
                         null
                     }
                 }
                 1 -> {
-                    if (isFuture(eveningTime)) {
+                    if (isFuture(eveningTime) && !isInQuietHours(eveningTime, context)) {
                         reminder = ReminderData(
                             quest_id = quest.id,
                             timeMillis = eveningTime,
-                            description = "Ending soon: ${quest.title}",
-                            title = getNextLine().toString(),
+                            title = quest.title,
+                            description = closingBody,
                             date = today,
                             count = 2
                         )
                     } else {
-                        // Evening time has passed, schedule for next day
+                        // Evening time has passed or falls in quiet hours, schedule for next day
                         scheduleNextDayReminder()
                     }
                 }
             }
         } else {
-            // --- Time-bound quest ---
+            // --- Time-bound quest (minute precision + overnight support) ---
             val startTime = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, startHour)
-                set(Calendar.MINUTE, 0)
+                set(Calendar.HOUR_OF_DAY, startMin / 60)
+                set(Calendar.MINUTE, startMin % 60)
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }.timeInMillis
 
             val endTime = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, endHour)
-                set(Calendar.MINUTE, 0)
+                if (endMin < startMin) {
+                    add(Calendar.DATE, 1)
+                }
+                set(Calendar.HOUR_OF_DAY, endMin / 60)
+                set(Calendar.MINUTE, endMin % 60)
                 add(Calendar.MINUTE, -15)
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
@@ -197,18 +238,18 @@ fun generateQuestReminder(context: Context, quest: CommonQuestInfo) {
                         ReminderData(
                             quest_id = quest.id,
                             timeMillis = startTime,
-                            title = "Reminder: ${quest.title}",
-                            description = getAQuote(context).toString(),
+                            title = quest.title,
+                            description = openingBody(quest),
                             date = today,
                             count = 1
                         )
                     } else if (isFuture(endTime)) {
-                        // First reminder missed → schedule second
+                        // First reminder missed -> schedule second
                         ReminderData(
                             quest_id = quest.id,
                             timeMillis = endTime,
-                            description = "Ending soon: ${quest.title}",
-                            title = getNextLine().toString(),
+                            title = quest.title,
+                            description = closingBody,
                             date = today,
                             count = 2
                         )
@@ -223,8 +264,8 @@ fun generateQuestReminder(context: Context, quest: CommonQuestInfo) {
                         reminder = ReminderData(
                             quest_id = quest.id,
                             timeMillis = endTime,
-                            description = "Ending soon: ${quest.title}",
-                            title = getNextLine().toString(),
+                            title = quest.title,
+                            description = closingBody,
                             date = today,
                             count = 2
                         )

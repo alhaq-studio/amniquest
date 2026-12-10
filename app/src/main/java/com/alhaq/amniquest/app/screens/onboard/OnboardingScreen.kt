@@ -8,168 +8,285 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat.startForegroundService
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavHostController
 import com.alhaq.amniquest.MainActivity
-import com.alhaq.amniquest.app.screens.onboard.subscreens.BlockedAppsView
-import com.alhaq.amniquest.app.screens.onboard.subscreens.CalculateLifeStats
-import com.alhaq.amniquest.app.screens.onboard.subscreens.LoginOnboard
-import com.alhaq.amniquest.app.screens.onboard.subscreens.NotificationPerm
-import com.alhaq.amniquest.app.screens.onboard.subscreens.OverlayScreenPerm
-import com.alhaq.amniquest.app.screens.onboard.subscreens.ScheduleExactAlarmPerm
+import com.alhaq.amniquest.app.screens.components.AmniPrimaryButton
+import com.alhaq.amniquest.app.screens.components.AmniSectionCard
+import com.alhaq.amniquest.app.screens.components.AmniTokens
 import com.alhaq.amniquest.app.screens.onboard.subscreens.SelectApps
-import com.alhaq.amniquest.app.screens.onboard.subscreens.ShowSocialsScreen
-import com.alhaq.amniquest.app.screens.onboard.subscreens.ShowTutorial
 import com.alhaq.amniquest.app.screens.onboard.subscreens.TermsScreen
-import com.alhaq.amniquest.app.screens.onboard.subscreens.UsageAccessPerm
-import com.alhaq.amniquest.core.services.AppBlockerService
-import com.alhaq.amniquest.core.utils.reminder.NotificationScheduler
 import com.alhaq.amniquest.core.core.utils.managers.checkNotificationPermission
 import com.alhaq.amniquest.core.core.utils.managers.checkUsagePermission
+import com.alhaq.amniquest.core.core.utils.managers.isSetToDefaultLauncher
+import com.alhaq.amniquest.core.core.utils.managers.openDefaultLauncherSettings
+import com.alhaq.amniquest.core.services.AppBlockerService
+import com.alhaq.amniquest.core.utils.reminder.NotificationScheduler
+
+private data class StarterQuestOption(
+    val id: String,
+    val title: String,
+    val subtitle: String
+)
+
+private val starterQuestCatalog = listOf(
+    StarterQuestOption("no-phone-morning", "No Phone First 30 Mins", "Protect your first 30 minutes awake"),
+    StarterQuestOption("gratitude-journal", "Gratitude Journal", "Write 3 things you are grateful for (100% local)"),
+    StarterQuestOption("read-book", "Read a Book", "Capture or log daily reading"),
+    StarterQuestOption("drink-water", "Drink Water", "Quick daily hydration anchor"),
+    StarterQuestOption("fajr-prayer", "Fajr Prayer", "Pre-dawn Islamic prayer with customizable window"),
+    StarterQuestOption("quran-daily-anchor", "Qur'an Daily Anchor", "Morning & evening reflection anchor")
+)
 
 @Composable
 fun OnBoarderView(navController: NavHostController) {
 
     val viewModel: OnboarderViewModel = hiltViewModel()
-
     val context = LocalContext.current
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-        onResult = { _ ->
-        }
+        onResult = { _ -> }
     )
     val isTosAccepted = remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
-        isTosAccepted.value = context.getSharedPreferences("terms", MODE_PRIVATE).getBoolean("isAccepted",false)
+        isTosAccepted.value = context.getSharedPreferences("terms", MODE_PRIVATE).getBoolean("isAccepted", false)
     }
 
-    val loginNextEnabled = rememberSaveable {
-        mutableStateOf(
-            !viewModel.getDistractingApps().isEmpty() ||
-            com.alhaq.amniquest.core.Supabase.currentUserIdOrNull() != null
-        )
+    val selectedStarterIds = remember {
+        mutableStateListOf("no-phone-morning", "gratitude-journal")
     }
 
-    val onboardingPages = mutableListOf(
-        OnboardingContent.CustomPage(
-            isNextEnabled = loginNextEnabled,
-            content = {
-                LoginOnboard(loginNextEnabled, navController)
-            },
-            onNextPressed = {
-                loginNextEnabled.value
-            }
-        ),
+    val onboardingPages = listOf(
+        // Step 1: Offline-First Welcome & Distracting Apps
         OnboardingContent.CustomPage(
             content = {
-                UsageAccessPerm()
-            }, onNextPressed = {
-                if(checkUsagePermission(context)){
-                    return@CustomPage true
-                }
-                val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
-                context.startActivity(intent)
-                return@CustomPage false
-            }
-        ),
-
-        OnboardingContent.CustomPage(
-            content = {
-                CalculateLifeStats()
-            }, onNextPressed = {
-                if(checkUsagePermission(context)){
-                    return@CustomPage true
-                }
-                val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
-                context.startActivity(intent)
-                return@CustomPage false
-            }
-        ),
-        OnboardingContent.StandardPage(
-            "We're here to save you",
-            "Do a Quest -> Earn growth -> Unlock your app"
-        ),
-
-        OnboardingContent.CustomPage(
-            content = {
-                OverlayScreenPerm()
-            },
-            onNextPressed = {
-                val isAllowed = Settings.canDrawOverlays(context)
-                if(!isAllowed){
-                    val intent = Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        "package:${context.packageName}".toUri()
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .padding(AmniTokens.ScreenHorizontalPadding),
+                    verticalArrangement = Arrangement.spacedBy(AmniTokens.SectionSpacing)
+                ) {
+                    Text(
+                        text = "Calm Launcher, Real-Life Habits",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
                     )
-                    context.startActivity(intent)
-                    return@CustomPage false
+                    Text(
+                        text = "100% offline-first and private on your device. Optionally select distracting apps to guard during focus windows.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    SelectApps()
                 }
-                return@CustomPage true
             }
         ),
-        OnboardingContent.CustomPage(
-            onNextPressed = {
-                if(checkNotificationPermission(context)){
-                    return@CustomPage true
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    return@CustomPage false
-                }else{
-                    return@CustomPage true
-                }
-            }
-        ){
-            NotificationPerm()
-        },
+        // Step 2: Seed 1-3 Starter Quests
         OnboardingContent.CustomPage(
             content = {
-                ScheduleExactAlarmPerm()
-            }, onNextPressed = {
-                val notificationScheduler = NotificationScheduler(context)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    if (!notificationScheduler.alarmManager.canScheduleExactAlarms()) {
-                        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                        context.startActivity(intent)
-                        false
-                    }else{
-                        true
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(AmniTokens.ScreenHorizontalPadding),
+                    verticalArrangement = Arrangement.spacedBy(AmniTokens.SectionSpacing)
+                ) {
+                    Text(
+                        text = "Start With 1-3 Tiny Anchors",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Research shows starting with a small set of 2-minute habits beats tracking everything at once. You can customize or skip anytime.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    starterQuestCatalog.forEach { option ->
+                        val isSelected = option.id in selectedStarterIds
+                        AmniSectionCard(
+                            onClick = {
+                                if (isSelected) {
+                                    selectedStarterIds.remove(option.id)
+                                } else {
+                                    selectedStarterIds.add(option.id)
+                                }
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = isSelected,
+                                    onCheckedChange = null
+                                )
+                                Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+                                    Text(
+                                        text = option.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = option.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
-                }else{
-                    true
                 }
             }
         ),
+        // Step 3: Optional Permissions Checklist (Never Hard-Gated)
+        OnboardingContent.CustomPage(
+            content = {
+                val hasNotif = checkNotificationPermission(context)
+                val hasUsage = checkUsagePermission(context)
+                val hasOverlay = Settings.canDrawOverlays(context)
+                val hasExactAlarm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    NotificationScheduler(context).alarmManager.canScheduleExactAlarms()
+                } else true
 
-        OnboardingContent.CustomPage {
-            if(viewModel.getDistractingApps().isEmpty()){
-                SelectApps()
-            }else{
-                BlockedAppsView(viewModel)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(AmniTokens.ScreenHorizontalPadding),
+                    verticalArrangement = Arrangement.spacedBy(AmniTokens.SectionSpacing)
+                ) {
+                    Text(
+                        text = "Optional Permissions",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Grant only what you want to use now. You can skip any permission and enable it later in Settings.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    PermissionChecklistRow(
+                        title = "Quest Reminders",
+                        subtitle = "Timely cue notifications for your scheduled windows",
+                        granted = hasNotif,
+                        onGrant = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }
+                    )
+                    PermissionChecklistRow(
+                        title = "Usage Access",
+                        subtitle = "Enables local screen-time insights and distraction blocking",
+                        granted = hasUsage,
+                        onGrant = {
+                            context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                        }
+                    )
+                    PermissionChecklistRow(
+                        title = "Display Over Other Apps",
+                        subtitle = "Shows mindful pause overlays when a guarded app opens",
+                        granted = hasOverlay,
+                        onGrant = {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    "package:${context.packageName}".toUri()
+                                )
+                            )
+                        }
+                    )
+                    PermissionChecklistRow(
+                        title = "Exact Alarms",
+                        subtitle = "Keeps prayer and habit window reminders accurate",
+                        granted = hasExactAlarm,
+                        onGrant = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM))
+                            }
+                        }
+                    )
+                }
             }
-        },
-        OnboardingContent.CustomPage {
-            ShowTutorial()
-        },
-        OnboardingContent.CustomPage {
-            ShowSocialsScreen()
-        }
+        ),
+        // Step 4: Ready & Optional Default Launcher
+        OnboardingContent.CustomPage(
+            content = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .padding(AmniTokens.ScreenHorizontalPadding),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "You Are Ready",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = if (selectedStarterIds.isNotEmpty()) {
+                            "${selectedStarterIds.size} starter quest(s) will be added to your calm home screen. Cloud sync remains optional in Settings."
+                        } else {
+                            "You can add quests anytime from your calm home screen. Cloud sync remains optional in Settings."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(24.dp))
+                    if (!isSetToDefaultLauncher(context)) {
+                        AmniPrimaryButton(
+                            text = "Set as Default Launcher (Optional)",
+                            icon = Icons.Default.CheckCircle,
+                            onClick = { openDefaultLauncherSettings(context) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        )
     )
 
-
-    if(isTosAccepted.value) {
+    if (isTosAccepted.value) {
         OnBoarderView(
             viewModel,
             onFinishOnboarding = {
+                viewModel.seedStarterQuests(selectedStarterIds.toSet())
                 try {
                     startForegroundService(context, Intent(context, AppBlockerService::class.java))
                 } catch (e: Exception) {
@@ -187,5 +304,46 @@ fun OnBoarderView(navController: NavHostController) {
         )
     } else {
         TermsScreen(isTosAccepted)
+    }
+}
+
+@Composable
+private fun PermissionChecklistRow(
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    onGrant: () -> Unit
+) {
+    AmniSectionCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (granted) {
+                Text(
+                    text = "Granted",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            } else {
+                OutlinedButton(onClick = onGrant) {
+                    Text("Grant")
+                }
+            }
+        }
     }
 }

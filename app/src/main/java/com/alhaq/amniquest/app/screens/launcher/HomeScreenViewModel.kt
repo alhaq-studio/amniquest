@@ -21,6 +21,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.until
 import com.alhaq.amniquest.BuildConfig
 import com.alhaq.amniquest.app.screens.game.handleStreakFreezers
+import com.alhaq.amniquest.app.screens.game.rewardUserForQuestCompl
 import com.alhaq.amniquest.app.screens.game.showStreakUpDialog
 import com.alhaq.amniquest.backed.repositories.QuestRepository
 import com.alhaq.amniquest.backed.repositories.StatsRepository
@@ -29,11 +30,13 @@ import com.alhaq.amniquest.core.utils.managers.QuestHelper
 import com.alhaq.amniquest.core.utils.scheduleDailyNotification
 import com.alhaq.amniquest.data.CommonQuestInfo
 import com.alhaq.amniquest.data.CustomizationInfo
+import com.alhaq.amniquest.data.StatsInfo
 import com.alhaq.amniquest.homeWidgets
 import com.alhaq.amniquest.core.core.utils.getCurrentDate
 import com.alhaq.amniquest.core.core.utils.getCurrentDay
 import com.alhaq.amniquest.core.core.utils.getCurrentTime12Hr
 import com.alhaq.amniquest.core.core.utils.getCurrentTime24Hr
+import java.util.UUID
 import javax.inject.Inject
 import kotlin.time.ExperimentalTime
 import kotlin.time.toKotlinInstant
@@ -52,6 +55,7 @@ class HomeScreenViewModel @Inject constructor(
 
     val questList = MutableStateFlow<List<CommonQuestInfo>>(emptyList())
     val completedQuests = MutableStateFlow<List<String>>(emptyList())
+    val remainingTodayCount = MutableStateFlow(0)
 
     val shortcuts = mutableStateListOf<String>()
     val tempShortcuts = mutableStateListOf<String>()
@@ -75,6 +79,11 @@ class HomeScreenViewModel @Inject constructor(
             scheduleDailyNotification(application, 9, 0)
         }.onFailure { e ->
             Log.e("HomeScreenViewModel", "Failed to schedule daily notification: ${e.message}", e)
+        }
+        viewModelScope.launch {
+            questRepository.getAllQuests().collect { rawQuests ->
+                applyTodayQuests(rawQuests)
+            }
         }
         viewModelScope.launch {
             loadSavedConfigs()
@@ -150,20 +159,15 @@ class HomeScreenViewModel @Inject constructor(
         reloadTime()
     }
 
-    suspend fun filterQuests() {
-        Log.d("HomeScreenViewModel", "quest list state changed")
+    private fun applyTodayQuests(rawQuests: List<CommonQuestInfo>) {
+        val today = getCurrentDay()
+        val todayDate = getCurrentDate()
 
-        val rawQuests = questRepository.getAllQuests().first()
-        val today = getCurrentDay()          // e.g. "MONDAY"
-        val todayDate = getCurrentDate()     // e.g. LocalDate.now()
-
-        // Step 1: filter valid quests for today
         val filtered = rawQuests.filter { quest ->
             !quest.is_destroyed &&
                     quest.selected_days.any { it == today }
         }
 
-        // Step 2: collect completed IDs & sort by schedule (time-windowed first, by start time, then full-day)
         val completedIds = filtered
             .filter { quest ->
                 quest.last_completed_on == todayDate
@@ -173,18 +177,43 @@ class HomeScreenViewModel @Inject constructor(
         val merged = QuestHelper.sortQuestsBySchedule(filtered, completedIds.toSet())
         val completedCount = completedIds.size
 
-        // Step 4: handle streak continuation
         if (completedCount == filtered.size && filtered.isNotEmpty()) {
             if (userRepository.continueStreak()) {
                 showStreakUpDialog()
             }
         }
 
-        // Step 5: update state
         questList.value = merged.take(4)
+        remainingTodayCount.value = (merged.size - 4).coerceAtLeast(0)
         completedQuests.value = completedIds
 
         Log.d("quests", questList.value.toString())
+    }
+
+    suspend fun filterQuests() {
+        Log.d("HomeScreenViewModel", "quest list state changed")
+        applyTodayQuests(questRepository.getAllQuests().first())
+    }
+
+    fun quickCompleteSwiftMark(quest: CommonQuestInfo) {
+        val todayDate = getCurrentDate()
+        if (quest.last_completed_on == todayDate) return
+        val updated = quest.copy(
+            last_completed_on = todayDate,
+            synced = false,
+            last_updated = System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            questRepository.upsertQuest(updated)
+            statsRepository.upsertStats(
+                StatsInfo(
+                    id = UUID.randomUUID().toString(),
+                    quest_id = updated.id,
+                    user_id = userRepository.getUserId()
+                )
+            )
+            rewardUserForQuestCompl(updated)
+        }
     }
 
     fun handleCheckStreakFailure() {

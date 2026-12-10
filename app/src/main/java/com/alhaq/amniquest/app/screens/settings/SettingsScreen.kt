@@ -75,6 +75,7 @@ import com.alhaq.amniquest.app.navigation.RootRoute
 import com.alhaq.amniquest.app.screens.account.BackupPasswordDialog
 import com.alhaq.amniquest.app.screens.account.CloudPullOptionsDialog
 import com.alhaq.amniquest.app.screens.account.GeminiKeyDialog
+import com.alhaq.amniquest.app.screens.account.LogoutOptionsDialog
 import com.alhaq.amniquest.app.screens.account.OverwriteLocalWarningDialog
 import com.alhaq.amniquest.app.screens.account.ValidationEngineDialog
 import com.alhaq.amniquest.app.screens.game.InventoryItemInfoDialog
@@ -95,6 +96,8 @@ fun SettingsScreen(
     val userInfo by viewModel.userInfoState.collectAsState()
     val customizationInfo by viewModel.customizationInfo.collectAsState()
     val inventory by viewModel.inventory.collectAsState()
+    val isCloudSyncEnabled by viewModel.isCloudSyncEnabled.collectAsState()
+    val linkedGoogleEmail by viewModel.linkedGoogleEmail.collectAsState()
 
     var selectedInventoryItem by remember { mutableStateOf<InventoryItem?>(null) }
     var isEditionInfoDialogVisible by remember { mutableStateOf(false) }
@@ -172,6 +175,9 @@ fun SettingsScreen(
                                 is RestoreResult.Success -> {
                                     Toast.makeText(context, "Backup restored successfully!", Toast.LENGTH_SHORT).show()
                                 }
+                                is RestoreResult.PartialSuccess -> {
+                                    Toast.makeText(context, result.summary, Toast.LENGTH_LONG).show()
+                                }
                                 is RestoreResult.Failure -> {
                                     Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
                                 }
@@ -193,6 +199,7 @@ fun SettingsScreen(
     if (isConnectAccountDialogVisible) {
         com.alhaq.amniquest.app.screens.account.ConnectAccountDialog(
             userRepository = viewModel.userRepository,
+            googleAuthProvider = viewModel.googleAuthProvider,
             onDismiss = { isConnectAccountDialogVisible = false },
             onSuccess = {
                 isConnectAccountDialogVisible = false
@@ -242,11 +249,12 @@ fun SettingsScreen(
         CloudPullOptionsDialog(
             onMergeWithLocal = {
                 viewModel.syncCloudData { success ->
-                    Toast.makeText(
-                        context,
-                        if (success) "Merging cloud and local data..." else "Sync failed",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    if (success) {
+                        Toast.makeText(context, "Merging cloud and local data...", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Please sign in with your Amni Account to sync", Toast.LENGTH_SHORT).show()
+                        isConnectAccountDialogVisible = true
+                    }
                 }
             },
             onSelectOverwriteLocal = {
@@ -266,11 +274,12 @@ fun SettingsScreen(
             onConfirmOverwrite = {
                 hasSavedBackupForOverwrite = false
                 viewModel.forceOverwriteFromCloud { success ->
-                    Toast.makeText(
-                        context,
-                        if (success) "Overwriting local data from cloud..." else "Pull failed",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    if (success) {
+                        Toast.makeText(context, "Overwriting local data from cloud...", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Please sign in with your Amni Account to pull", Toast.LENGTH_SHORT).show()
+                        isConnectAccountDialogVisible = true
+                    }
                 }
             },
             onDismiss = { isOverwriteWarningDialogVisible = false }
@@ -288,6 +297,9 @@ fun SettingsScreen(
                             is RestoreResult.Success -> {
                                 Toast.makeText(context, "Backup restored successfully!", Toast.LENGTH_SHORT).show()
                             }
+                            is RestoreResult.PartialSuccess -> {
+                                Toast.makeText(context, result.summary, Toast.LENGTH_LONG).show()
+                            }
                             is RestoreResult.Failure -> {
                                 Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
                             }
@@ -300,29 +312,18 @@ fun SettingsScreen(
     }
 
     if (isLogoutDialogVisible) {
-        AlertDialog(
-            onDismissRequest = { isLogoutDialogVisible = false },
-            title = { Text("Log Out & Reset") },
-            text = { Text("Are you sure you want to log out? Local data will be cleared and you will be returned to onboarding.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        isLogoutDialogVisible = false
-                        viewModel.logOut {
-                            val intent = Intent(context, OnboardActivity::class.java)
-                            context.startActivity(intent)
-                            (context as Activity).finish()
-                        }
-                    }
-                ) {
-                    Text("Log Out", color = MaterialTheme.colorScheme.error)
+        LogoutOptionsDialog(
+            onConfirm = { mode ->
+                isLogoutDialogVisible = false
+                viewModel.logOut(mode) {
+                    Toast.makeText(
+                        context,
+                        "Signed out of Amni Account. Cloud sync is now off and local data is preserved.",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { isLogoutDialogVisible = false }) {
-                    Text("Cancel")
-                }
-            }
+            onDismiss = { isLogoutDialogVisible = false }
         )
     }
 
@@ -441,7 +442,7 @@ fun SettingsScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = if (userInfo.isAnonymous) "Offline / Local Account" else "Cloud-Synced Account",
+                            text = if (userInfo.isAnonymous) "Offline / Local Mode" else "Amni Account (Signed In)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -461,45 +462,26 @@ fun SettingsScreen(
 
                 if (userInfo.isAnonymous) {
                     Spacer(Modifier.height(8.dp))
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer
-                        ),
-                        shape = RoundedCornerShape(12.dp),
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { isConnectAccountDialogVisible = true }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Connect Cloud Account",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Text(
-                                    text = "Back up quests, streaks, and progress securely to your account",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                )
-                            }
-                            Button(
-                                onClick = { isConnectAccountDialogVisible = true },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                )
-                            ) {
-                                Text("Connect")
-                            }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Cloud Sync", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(
+                                text = "Off — sign in with an Amni Account to sync across devices",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
+                        Switch(
+                            checked = false,
+                            onCheckedChange = { isConnectAccountDialogVisible = true }
+                        )
                     }
                 } else {
                     Spacer(Modifier.height(8.dp))
@@ -511,28 +493,31 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Cloud Sync Status", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text("Cloud Sync", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             Text(
-                                text = if (userInfo.needsSync) "Unsynced changes waiting for sync" else "Synced with Cloud",
+                                text = when {
+                                    !isCloudSyncEnabled -> "Cloud sync is turned off"
+                                    userInfo.needsSync -> "Unsynced changes waiting for sync"
+                                    else -> "Synced with Cloud"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (userInfo.needsSync) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+                                color = if (!isCloudSyncEnabled) MaterialTheme.colorScheme.onSurfaceVariant else if (userInfo.needsSync) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
                             )
                         }
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.syncCloudData { success ->
-                                    Toast.makeText(
-                                        context,
-                                        if (success) "Cloud sync completed" else "Sync failed",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                        Switch(
+                            checked = isCloudSyncEnabled,
+                            onCheckedChange = { enabled ->
+                                viewModel.setCloudSyncEnabled(enabled)
+                                if (enabled) {
+                                    viewModel.syncCloudData { success ->
+                                        if (!success) {
+                                            Toast.makeText(context, "Please sign in with your Amni Account to sync", Toast.LENGTH_SHORT).show()
+                                            isConnectAccountDialogVisible = true
+                                        }
+                                    }
                                 }
                             }
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Force Cloud Sync")
-                        }
+                        )
                     }
                 }
 
@@ -582,20 +567,29 @@ fun SettingsScreen(
                     }
                 }
 
-                Spacer(Modifier.height(8.dp))
+                if (!userInfo.isAnonymous) {
+                    Spacer(Modifier.height(8.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (userInfo.isAnonymous) {
-                        Button(
-                            onClick = { isConnectAccountDialogVisible = true },
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.syncCloudData { success ->
+                                    if (success) {
+                                        Toast.makeText(context, "Cloud sync completed", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "Please sign in with your Amni Account to sync", Toast.LENGTH_SHORT).show()
+                                        isConnectAccountDialogVisible = true
+                                    }
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Connect Account")
+                            Text("Sync Now")
                         }
-                    } else {
+
                         OutlinedButton(
                             onClick = {
                                 hasSavedBackupForOverwrite = false
@@ -609,15 +603,62 @@ fun SettingsScreen(
                         }
                     }
 
+                    Spacer(Modifier.height(8.dp))
+
+                    if (viewModel.isGoogleAuthSupported) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Google Account", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = if (linkedGoogleEmail.isNotBlank()) "Linked ($linkedGoogleEmail)" else "Link with your matching Google email",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (linkedGoogleEmail.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (linkedGoogleEmail.isBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.linkWithGoogle(context) { result ->
+                                            result.onSuccess { email ->
+                                                Toast.makeText(context, "Linked with Google ($email)", Toast.LENGTH_LONG).show()
+                                            }.onFailure { err ->
+                                                if (err !is com.alhaq.amniquest.auth.GoogleSupabaseAuthHelper.CancellationError) {
+                                                    Toast.makeText(context, err.message ?: "Google link failed", Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Text("Link with Google")
+                                }
+                            } else {
+                                Text(
+                                    text = "[OK]",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+                    }
+
                     Button(
                         onClick = { isLogoutDialogVisible = true },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.errorContainer,
                             contentColor = MaterialTheme.colorScheme.onErrorContainer
                         ),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Log Out")
+                        Text("Sign Out")
                     }
                 }
             }
@@ -940,7 +981,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { viewModel.onShareCrashLog() },
+                        onClick = { navController.navigate(RootRoute.DiagnosticLogs.route) },
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Diagnostics Log")

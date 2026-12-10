@@ -22,7 +22,11 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         // Check if the received action is ACTION_BOOT_COMPLETED (device boot)
         // or ACTION_MY_PACKAGE_REPLACED (app updated/reinstalled)
-        if (intent?.action == Intent.ACTION_BOOT_COMPLETED || intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+        if (intent?.action == Intent.ACTION_BOOT_COMPLETED ||
+            intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+            intent?.action == Intent.ACTION_TIME_CHANGED ||
+            intent?.action == Intent.ACTION_TIMEZONE_CHANGED
+        ) {
             context?.let {
                 Log.d("BootReceiver", "Device booted or package replaced. Attempting to reschedule reminders...")
                 val scheduler = NotificationScheduler(it,questRepository)

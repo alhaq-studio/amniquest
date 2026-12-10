@@ -42,6 +42,10 @@ class NotificationScheduler(private val context: Context,val questRepository: Qu
         const val EXTRA_REMINDER_ID = "extra_reminder_id"
         const val EXTRA_REMINDER_TITLE = "extra_reminder_title"
         const val EXTRA_REMINDER_DESCRIPTION = "extra_reminder_description"
+
+        // Notification inline actions
+        const val ACTION_MARK_DONE = "com.alhaq.amniquest.ACTION_REMINDER_MARK_DONE"
+        const val ACTION_SNOOZE_15M = "com.alhaq.amniquest.ACTION_REMINDER_SNOOZE_15M"
     }
 
     /**
@@ -147,63 +151,63 @@ class NotificationScheduler(private val context: Context,val questRepository: Qu
         } catch (e: Exception) {
             Log.e("NotificationScheduler", "Failed to schedule reminder alarm for ${reminder.quest_id}: ${e.message}", e)
         }
+    }
 
-        /**
-         * Cancels a previously scheduled reminder notification.
-         * This will remove the alarm from AlarmManager and cancel the associated PendingIntent.
-         *
-         * @param reminderId The unique ID of the reminder to cancel.
-         */
-        fun cancelReminder(reminderId: Int) {
-            // Recreate the same Intent used for scheduling to get the correct PendingIntent
-            val intent = Intent(context, ReminderBroadcastReceiver::class.java)
+    /**
+     * Cancels a previously scheduled reminder notification.
+     * This will remove the alarm from AlarmManager and cancel the associated PendingIntent.
+     *
+     * @param reminderId The unique ID of the reminder to cancel.
+     */
+    fun cancelReminder(reminderId: Int) {
+        // Recreate the same Intent used for scheduling to get the correct PendingIntent
+        val intent = Intent(context, ReminderBroadcastReceiver::class.java)
 
-            // FLAG_NO_CREATE: Returns null if the PendingIntent does not exist,
-            // otherwise it returns the existing one.
-            val pendingIntent = PendingIntent.getBroadcast(
-                context,
-                reminderId,
-                intent,
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        // FLAG_NO_CREATE: Returns null if the PendingIntent does not exist,
+        // otherwise it returns the existing one.
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            reminderId,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        if (pendingIntent != null) {
+            alarmManager.cancel(pendingIntent) // Cancel the alarm
+            pendingIntent.cancel() // Cancel the PendingIntent itself
+            Log.d("NotificationScheduler", "Cancelled reminder ID: $reminderId.")
+        } else {
+            Log.d(
+                "NotificationScheduler",
+                "Reminder ID $reminderId not found in AlarmManager to cancel."
             )
+        }
+        // Also ensure to remove the notification from the notification bar if it's currently visible
+        notificationManager.cancel(REMINDER_NOTIFICATION_ID_PREFIX + reminderId)
+    }
 
-            if (pendingIntent != null) {
-                alarmManager.cancel(pendingIntent) // Cancel the alarm
-                pendingIntent.cancel() // Cancel the PendingIntent itself
-                Log.d("NotificationScheduler", "Cancelled reminder ID: $reminderId.")
+    /**
+     * Reschedules all previously set alarms. This method is typically called on device boot
+     * to restore alarms that were lost when the device was turned off or restarted.
+     * It requires the app to persist the reminder data (e.g., in a database like Room or SharedPreferences).
+     *
+     * @param persistedReminders A list of [ReminderData] objects that were previously saved.
+     */
+    fun rescheduleAllReminders(persistedReminders: List<ReminderData>) {
+        Log.d(
+            "NotificationScheduler",
+            "Attempting to reschedule ${persistedReminders.size} reminders."
+        )
+        persistedReminders.forEach { reminder ->
+            // Only reschedule reminders whose time is in the future.
+            // Past reminders should not be rescheduled.
+            if (reminder.timeMillis > System.currentTimeMillis()) {
+                scheduleReminder(reminder)
             } else {
                 Log.d(
                     "NotificationScheduler",
-                    "Reminder ID $reminderId not found in AlarmManager to cancel."
+                    "Skipping past reminder ID: ${reminder.quest_id} for reschedule."
                 )
-            }
-            // Also ensure to remove the notification from the notification bar if it's currently visible
-            notificationManager.cancel(REMINDER_NOTIFICATION_ID_PREFIX + reminderId)
-        }
-
-        /**
-         * Reschedules all previously set alarms. This method is typically called on device boot
-         * to restore alarms that were lost when the device was turned off or restarted.
-         * It requires the app to persist the reminder data (e.g., in a database like Room or SharedPreferences).
-         *
-         * @param persistedReminders A list of [ReminderData] objects that were previously saved.
-         */
-        fun rescheduleAllReminders(persistedReminders: List<ReminderData>) {
-            Log.d(
-                "NotificationScheduler",
-                "Attempting to reschedule ${persistedReminders.size} reminders."
-            )
-            persistedReminders.forEach { reminder ->
-                // Only reschedule reminders whose time is in the future.
-                // Past reminders should not be rescheduled.
-                if (reminder.timeMillis > System.currentTimeMillis()) {
-                    scheduleReminder(reminder)
-                } else {
-                    Log.d(
-                        "NotificationScheduler",
-                        "Skipping past reminder ID: ${reminder.quest_id} for reschedule."
-                    )
-                }
             }
         }
     }
@@ -223,24 +227,33 @@ class NotificationScheduler(private val context: Context,val questRepository: Qu
         val reminderDao = ReminderDatabaseProvider.getInstance(context).reminderDao()
 
         CoroutineScope(Dispatchers.Default).launch {
+            val repo = questRepository ?: return@launch
             val persistedReminders = reminderDao.getAllUpcoming()
             val persistedQuestIds = persistedReminders.map { it.quest_id }.toSet()
 
-            val allQuests = questRepository!!.getAllQuests().first()
-            val allQuestIds = allQuests.map { it.id }.toSet()
+            val allQuests = repo.getAllQuests().first()
+            val destroyedQuestIds = allQuests.filter { it.is_destroyed }.map { it.id }.toSet()
+            destroyedQuestIds.forEach { questId ->
+                cancelReminder(questId.hashCode())
+            }
 
-            // Generate reminders for quests that have no reminder yet
-            allQuestIds.forEach { questId ->
-                if (questId !in persistedQuestIds) {
-                    questRepository.getQuestById(questId)
-                        ?.let { generateQuestReminder(context, it) }
+            val activeQuests = allQuests.filter { !it.is_destroyed }
+            val activeQuestIds = activeQuests.map { it.id }.toSet()
+
+            // Generate reminders for active quests that have no reminder yet
+            activeQuests.forEach { quest ->
+                if (quest.id !in persistedQuestIds) {
+                    generateQuestReminder(context, quest)
                 }
             }
 
-            // Reschedule existing reminders
+            // Reschedule existing reminders for active quests only
             persistedReminders.forEach { reminder ->
-                if (reminder.timeMillis < System.currentTimeMillis()) {
-                    questRepository.getQuestById(reminder.quest_id)
+                if (reminder.quest_id in destroyedQuestIds || reminder.quest_id !in activeQuestIds) {
+                    cancelReminder(reminder.quest_id.hashCode())
+                } else if (reminder.timeMillis < System.currentTimeMillis()) {
+                    repo.getQuestById(reminder.quest_id)
+                        ?.takeIf { !it.is_destroyed }
                         ?.let { generateQuestReminder(context, it) }
                 } else {
                     scheduleReminder(reminder)

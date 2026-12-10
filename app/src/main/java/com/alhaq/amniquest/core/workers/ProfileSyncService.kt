@@ -15,10 +15,15 @@ import androidx.work.WorkerParameters
 import dagger.hilt.android.EntryPointAccessors
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
+import com.alhaq.amniquest.BuildConfig
+import com.alhaq.amniquest.backed.repositories.ProfileAvatarManager
 import com.alhaq.amniquest.backed.repositories.UserRepositoryEntryPoint
 import com.alhaq.amniquest.core.Supabase
+import com.alhaq.amniquest.core.core.utils.AppDiagnosticLogger
 import com.alhaq.amniquest.data.SyncStatus
 import com.alhaq.amniquest.data.UserInfo
+import kotlinx.coroutines.CancellationException
+import java.time.Instant
 
 internal data class ProfileSyncResolution(
     val resolvedProfile: UserInfo,
@@ -152,15 +157,18 @@ class ProfileSyncWorker(val appContext: Context, params: WorkerParameters) : Cor
 
         val entryPoint = EntryPointAccessors.fromApplication(applicationContext, UserRepositoryEntryPoint::class.java)
         val userRepository = entryPoint.userRepository()
-        if (!userRepository.userInfo.isAnonymous) {
-            Supabase.awaitSession()
-        }
-        val userId = userRepository.getUserId()
-
-        if (userRepository.userInfo.isAnonymous || userId.isBlank()) {
-            Log.d("ProfileSyncWorker", "Skipping remote sync for anonymous user or empty id")
+        if (userRepository.userInfo.isAnonymous || !userRepository.isCloudSyncEnabled()) {
+            Log.d("ProfileSyncWorker", "Skipping remote sync: offline mode or cloud sync disabled")
             sendSyncBroadcast(SyncStatus.OVER)
             return Result.success()
+        }
+        val sessionUserId = Supabase.awaitSession()
+        val userId = sessionUserId ?: userRepository.getUserId()
+
+        if (sessionUserId.isNullOrBlank() || userId.isBlank()) {
+            AppDiagnosticLogger.logWarning("ProfileSyncWorker", "Skipping sync: no active Supabase session")
+            sendSyncBroadcast(SyncStatus.OVER)
+            return Result.failure()
         }
 
         runCatching { setForegroundAsync(createForegroundInfo(appContext)) }
@@ -169,8 +177,12 @@ class ProfileSyncWorker(val appContext: Context, params: WorkerParameters) : Cor
             performSync(isFirstTimeSync, forceOverwriteLocal, userRepository, userId)
             Log.d("ProfileSyncWorker", "Sync completed successfully")
             Result.success()
+        } catch (e: CancellationException) {
+            sendSyncBroadcast(SyncStatus.OVER)
+            throw e
         } catch (e: Exception) {
             Log.e("ProfileSyncWorker", "Sync failed", e)
+            AppDiagnosticLogger.logError("ProfileSyncWorker", "Profile sync failed", e)
             sendSyncBroadcast(SyncStatus.OVER)
             Result.failure()
         }
@@ -190,7 +202,7 @@ class ProfileSyncWorker(val appContext: Context, params: WorkerParameters) : Cor
 
         sendSyncBroadcast(SyncStatus.ONGOING)
 
-        if (userRepository.userInfo.needsSync || isFirstTimeSync || forceOverwriteLocal) {
+        if (userRepository.userInfo.needsSync || userRepository.isAvatarPendingSync() || isFirstTimeSync || forceOverwriteLocal) {
             val profileRemote = Supabase.supabase.from("profiles")
                 .select {
                     filter {
@@ -207,10 +219,60 @@ class ProfileSyncWorker(val appContext: Context, params: WorkerParameters) : Cor
                 forceOverwriteLocal = forceOverwriteLocal
             )
 
-            if (resolution.shouldPushToRemote) {
-                Supabase.supabase.postgrest["profiles"].upsert(resolution.resolvedProfile)
+            var finalProfile = if (resolution.resolvedProfile.username.isBlank()) {
+                resolution.resolvedProfile.copy(username = "user_${userId.take(8)}")
+            } else {
+                resolution.resolvedProfile
             }
-            userRepository.setUserInfoFromRemote(resolution.resolvedProfile)
+
+            if (userRepository.isAvatarPendingSync() &&
+                ProfileAvatarManager.getLocalAvatarFile(applicationContext) != null
+            ) {
+                val uploadResult = ProfileAvatarManager.uploadLocalAvatar(applicationContext, userId)
+                if (uploadResult.isSuccess) {
+                    userRepository.setAvatarPendingSync(false)
+                    finalProfile = finalProfile.copy(has_profile = true)
+                } else {
+                    val err = uploadResult.exceptionOrNull()
+                    AppDiagnosticLogger.logWarning(
+                        "ProfileSyncWorker",
+                        "Deferred avatar upload failed; will retry on next sync: ${ProfileAvatarManager.sanitizeProfileError(err)}",
+                        err,
+                        applicationContext
+                    )
+                }
+            } else if (finalProfile.has_profile &&
+                (ProfileAvatarManager.getLocalAvatarFile(applicationContext) == null || !resolution.shouldPushToRemote)
+            ) {
+                ProfileAvatarManager.downloadRemoteAvatar(applicationContext, userId)
+            }
+
+            if (resolution.shouldPushToRemote || finalProfile.has_profile != resolution.resolvedProfile.has_profile) {
+                try {
+                    Supabase.supabase.postgrest["profiles"].upsert(finalProfile)
+                } catch (e: Exception) {
+                    val msg = e.message.orEmpty()
+                    if (msg.contains("23505") || msg.contains("username", ignoreCase = true)) {
+                        val fallbackUsername = "${finalProfile.username.take(15).ifBlank { "user" }}_${userId.take(6)}".lowercase()
+                        finalProfile = finalProfile.copy(username = fallbackUsername)
+                        Supabase.supabase.postgrest["profiles"].upsert(finalProfile)
+                    } else {
+                        throw e
+                    }
+                }
+            }
+            runCatching {
+                Supabase.supabase.postgrest["profiles"].update(
+                    {
+                        set("app_flavor", BuildConfig.FLAVOR)
+                        set("app_version", BuildConfig.VERSION_NAME)
+                        set("last_seen_at", Instant.now().toString())
+                    }
+                ) {
+                    filter { eq("id", userId) }
+                }
+            }
+            userRepository.setUserInfoFromRemote(finalProfile)
         }
 
         sendSyncBroadcast(SyncStatus.OVER)

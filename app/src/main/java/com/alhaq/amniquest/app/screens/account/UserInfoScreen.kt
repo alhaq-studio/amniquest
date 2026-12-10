@@ -1,8 +1,9 @@
 package com.alhaq.amniquest.app.screens.account
 
 import android.app.Activity
-import android.app.ActivityManager
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,21 +31,28 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.core.net.toUri
+import com.alhaq.amniquest.BuildConfig as AppBuildConfig
+import com.alhaq.amniquest.core.core.utils.AppDiagnosticLogger
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -87,11 +96,16 @@ import com.alhaq.amniquest.app.navigation.RootRoute
 import com.alhaq.amniquest.app.screens.game.InventoryBox
 import com.alhaq.amniquest.app.screens.quest.stats.components.HeatMapChart
 import com.alhaq.amniquest.app.theme.LocalCustomTheme
+import com.alhaq.amniquest.auth.GoogleAuthProvider
+import com.alhaq.amniquest.auth.GoogleSupabaseAuthHelper
+import com.alhaq.amniquest.backed.repositories.LogoutMode
+import com.alhaq.amniquest.backed.repositories.ProfileAvatarManager
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.backed.triggerProfileSync
 import com.alhaq.amniquest.backed.triggerQuestSync
 import com.alhaq.amniquest.backed.triggerStatsSync
 import com.alhaq.amniquest.backend.BuildConfig
+import com.alhaq.amniquest.core.Supabase
 import com.alhaq.amniquest.core.core.utils.formatNumber
 import com.alhaq.amniquest.data.UserInfo
 import com.alhaq.amniquest.data.game.InventoryItem
@@ -112,31 +126,37 @@ class UserInfoViewModel @Inject constructor(
     val userRepository: UserRepository,
     private val questRepository: QuestRepository,
     private val statsRepository: StatsRepository,
-    private val widgetConfigDao: AppWidgetConfigDao
+    private val widgetConfigDao: AppWidgetConfigDao,
+    val googleAuthProvider: GoogleAuthProvider
 ) : AndroidViewModel(application) {
 
     val userInfoState = userRepository.userInfoState
     val customizationInfoState = userRepository.customizationInfoState
+    val isCloudSyncEnabled = userRepository.cloudSyncEnabledState
+    val linkedGoogleEmail = userRepository.linkedGoogleEmailState
+    val isGoogleAuthSupported: Boolean get() = googleAuthProvider.isSupported
     val userInfo: UserInfo get() = userRepository.userInfo
     val totalXpForNextLevel get() = xpToLevelUp(userInfo.level)
 
     val xpProgress get() = if (totalXpForNextLevel > 0) (userInfo.xp.toFloat() / totalXpForNextLevel) else 0f
 
     fun getProfilePicLink(info: UserInfo): String? {
-        return if (info.has_profile) {
-            if (info.isAnonymous) {
-                val profileFile = File(getApplication<Application>().filesDir, "profile")
-                profileFile.absolutePath
-            } else {
-                "${BuildConfig.SUPABASE_URL}/storage/v1/object/public/amniquest-avatars/${userRepository.getUserId()}/profile"
-            }
+        val localFile = ProfileAvatarManager.getLocalAvatarFile(getApplication())
+        if (localFile != null) {
+            return localFile.absolutePath
+        }
+        return if (info.has_profile && !info.isAnonymous) {
+            val userId = userRepository.getUserId()
+            if (userId.isNotBlank()) ProfileAvatarManager.getRemotePublicUrl(userId) else null
         } else null
     }
 
     val profilePicLink get() = getProfilePicLink(userInfo)
 
     init {
-        triggerProfileSync(application,false)
+        if (!userRepository.userInfo.isAnonymous && userRepository.isCloudSyncEnabled()) {
+            triggerProfileSync(application, false)
+        }
     }
 
     fun getGeminiApiKey(): String {
@@ -242,7 +262,9 @@ class UserInfoViewModel @Inject constructor(
     fun mergeLocalDataToCloud(onComplete: (Boolean) -> Unit) {
         viewModelScope.launch {
             try {
-                if (!userRepository.userInfo.isAnonymous) {
+                val sessionId = if (!userRepository.userInfo.isAnonymous) Supabase.awaitSession() else null
+                if (!userRepository.userInfo.isAnonymous && !sessionId.isNullOrBlank()) {
+                    userRepository.setCloudSyncEnabled(true)
                     com.alhaq.amniquest.backed.triggerProfileSync(getApplication(), true)
                     com.alhaq.amniquest.backed.triggerQuestSync(getApplication(), true)
                     com.alhaq.amniquest.backed.triggerStatsSync(getApplication(), true)
@@ -256,22 +278,41 @@ class UserInfoViewModel @Inject constructor(
         }
     }
 
-    fun logOut(onLoggedOut: () -> Unit) {
+    fun linkWithGoogle(activityContext: Context, onComplete: (Result<String>) -> Unit) {
         viewModelScope.launch {
-            userRepository.signOut()
-            val activityManager = application.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            activityManager.clearApplicationUserData()
+            val result = GoogleSupabaseAuthHelper.linkWithGoogle(
+                activityContext = activityContext,
+                provider = googleAuthProvider,
+                userRepository = userRepository
+            )
+            withContext(Dispatchers.Main) {
+                onComplete(result)
+            }
+        }
+    }
+
+    fun logOut(mode: LogoutMode = LogoutMode.KEEP_LOCAL_DATA, onLoggedOut: () -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            userRepository.signOut(mode)
+            googleAuthProvider.signOutGoogle(getApplication())
             withContext(Dispatchers.Main) {
                 onLoggedOut()
             }
         }
     }
 
-    fun onForcePull() {
-        if (!userInfo.isAnonymous) {
-            triggerProfileSync(application, isFirstLoginSync = true, forceOverwriteLocal = true)
-            triggerQuestSync(application, isFirstSync = true, forceOverwriteLocal = true)
-            triggerStatsSync(application, isFirstSync = true, forceOverwriteLocal = true)
+    fun onForcePull(onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val sessionId = if (!userInfo.isAnonymous) Supabase.awaitSession() else null
+            if (!userInfo.isAnonymous && !sessionId.isNullOrBlank()) {
+                userRepository.setCloudSyncEnabled(true)
+                triggerProfileSync(application, isFirstLoginSync = true, forceOverwriteLocal = true)
+                triggerQuestSync(application, isFirstSync = true, forceOverwriteLocal = true)
+                triggerStatsSync(application, isFirstSync = true, forceOverwriteLocal = true)
+                onResult(true)
+            } else {
+                onResult(false)
+            }
         }
     }
 
@@ -285,205 +326,22 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
     val scrollState = rememberScrollState()
 
     val userInfo by viewModel.userInfoState.collectAsState()
-    val customizationInfo by viewModel.customizationInfoState.collectAsState()
+    val isCloudSyncEnabled by viewModel.isCloudSyncEnabled.collectAsState()
+    val linkedGoogleEmail by viewModel.linkedGoogleEmail.collectAsState()
     val totalXpForNextLevel = xpToLevelUp(userInfo.level)
     val xpProgress = if (totalXpForNextLevel > 0) (userInfo.xp.toFloat() / totalXpForNextLevel) else 0f
     val profilePicLink = viewModel.getProfilePicLink(userInfo)
 
-    var isExportPasswordDialogVisible by remember { mutableStateOf(false) }
-    var isImportPasswordDialogVisible by remember { mutableStateOf(false) }
-    var pendingExportPassword by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingImportContent by remember { mutableStateOf<String?>(null) }
-    var isCloudPullOptionsDialogVisible by remember { mutableStateOf(false) }
-    var isOverwriteWarningDialogVisible by remember { mutableStateOf(false) }
-    var pendingOverwriteAfterBackup by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var hasSavedBackupForOverwrite by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    val isPrivacyModeEnabled = customizationInfo.habitPrivacyMode
-
-    val backupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json"),
-        onResult = { uri ->
-            val pwd = pendingExportPassword
-            pendingExportPassword = null
-            if (uri == null) {
-                pendingOverwriteAfterBackup = false
-                return@rememberLauncherForActivityResult
-            }
-            viewModel.exportBackupToUri(uri, pwd) { result ->
-                result.onSuccess { bytesWritten ->
-                    Toast.makeText(
-                        context,
-                        "Backup exported successfully ($bytesWritten bytes)",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    if (pendingOverwriteAfterBackup) {
-                        pendingOverwriteAfterBackup = false
-                        hasSavedBackupForOverwrite = true
-                        isOverwriteWarningDialogVisible = true
-                    }
-                }.onFailure { err ->
-                    pendingOverwriteAfterBackup = false
-                    Toast.makeText(
-                        context,
-                        "Failed to export backup: ${err.message ?: "Unknown error"}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
-    )
-
-    val restoreLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-        onResult = { uri ->
-            uri?.let {
-                try {
-                    val rawStr = context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                        inputStream.bufferedReader().use { it.readText() }
-                    }
-                    if (rawStr == null) {
-                        Toast.makeText(context, "Unable to read backup file", Toast.LENGTH_SHORT).show()
-                        return@let
-                    }
-                    val normalized = BackupManager.normalizeBackupInput(rawStr)
-                    if (normalized.isEmpty()) {
-                        Toast.makeText(context, "Backup file is empty", Toast.LENGTH_SHORT).show()
-                        return@let
-                    }
-                    val isEncrypted = BackupManager.isEncryptedBackupPayload(normalized)
-                    if (isEncrypted) {
-                        pendingImportContent = normalized
-                        isImportPasswordDialogVisible = true
-                    } else {
-                        viewModel.restoreData(normalized, null) { result ->
-                            when (result) {
-                                is RestoreResult.Success -> {
-                                    Toast.makeText(context, "Backup restored successfully!", Toast.LENGTH_SHORT).show()
-                                }
-                                is RestoreResult.Failure -> {
-                                    Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Failed to read backup: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    )
-
-    var isGeminiKeyDialogVisible by remember { mutableStateOf(false) }
-    var isValidationEngineDialogVisible by remember { mutableStateOf(false) }
-    val isModelDownloadDialogVisible = remember { mutableStateOf(false) }
     var isConnectAccountDialogVisible by remember { mutableStateOf(false) }
-
-    ModelDownloadDialog(
-        allowSkipping = true,
-        modelDownloadDialogVisible = isModelDownloadDialogVisible
-    )
 
     if (isConnectAccountDialogVisible) {
         ConnectAccountDialog(
             userRepository = viewModel.userRepository,
+            googleAuthProvider = viewModel.googleAuthProvider,
             onDismiss = { isConnectAccountDialogVisible = false },
             onSuccess = {
                 isConnectAccountDialogVisible = false
             }
-        )
-    }
-
-    if (isGeminiKeyDialogVisible) {
-        GeminiKeyDialog(
-            currentKey = viewModel.getGeminiApiKey(),
-            onSave = { viewModel.saveGeminiApiKey(it) },
-            onDismiss = { isGeminiKeyDialogVisible = false }
-        )
-    }
-
-    if (isValidationEngineDialogVisible) {
-        ValidationEngineDialog(
-            currentEngine = viewModel.getValidationEngine(),
-            onSave = { engine ->
-                viewModel.saveValidationEngine(engine)
-                if (engine == "gemini_api" && viewModel.getGeminiApiKey().isEmpty()) {
-                    isGeminiKeyDialogVisible = true
-                } else if (engine == "local") {
-                    isModelDownloadDialogVisible.value = true
-                }
-            },
-            onDismiss = { isValidationEngineDialogVisible = false }
-        )
-    }
-
-    if (isExportPasswordDialogVisible) {
-        BackupPasswordDialog(
-            title = "Export Backup",
-            confirmLabel = "Choose File",
-            onConfirm = { pwd ->
-                pendingExportPassword = pwd.ifEmpty { null }
-                backupLauncher.launch("amniquest_backup.json")
-            },
-            onDismiss = {
-                pendingOverwriteAfterBackup = false
-                isExportPasswordDialogVisible = false
-            }
-        )
-    }
-
-    if (isCloudPullOptionsDialogVisible) {
-        CloudPullOptionsDialog(
-            onMergeWithLocal = {
-                viewModel.mergeLocalDataToCloud { success ->
-                    Toast.makeText(
-                        context,
-                        if (success) "Merging cloud and local data..." else "Sync failed (check connectivity or account status)",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            },
-            onSelectOverwriteLocal = {
-                isOverwriteWarningDialogVisible = true
-            },
-            onDismiss = { isCloudPullOptionsDialogVisible = false }
-        )
-    }
-
-    if (isOverwriteWarningDialogVisible) {
-        OverwriteLocalWarningDialog(
-            hasCompletedLocalBackup = hasSavedBackupForOverwrite,
-            onBackupLocallyFirst = {
-                pendingOverwriteAfterBackup = true
-                isExportPasswordDialogVisible = true
-            },
-            onConfirmOverwrite = {
-                hasSavedBackupForOverwrite = false
-                viewModel.onForcePull()
-                Toast.makeText(context, "Overwriting local data from cloud...", Toast.LENGTH_SHORT).show()
-            },
-            onDismiss = { isOverwriteWarningDialogVisible = false }
-        )
-    }
-
-    if (isImportPasswordDialogVisible) {
-        BackupPasswordDialog(
-            title = "Decrypt Backup",
-            confirmLabel = "Decrypt & Restore",
-            onConfirm = { pwd ->
-                pendingImportContent?.let { content ->
-                    viewModel.restoreData(content, pwd.ifEmpty { null }) { result ->
-                        when (result) {
-                            is RestoreResult.Success -> {
-                                Toast.makeText(context, "Backup restored successfully!", Toast.LENGTH_SHORT).show()
-                            }
-                            is RestoreResult.Failure -> {
-                                Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    }
-                }
-            },
-            onDismiss = { isImportPasswordDialogVisible = false }
         )
     }
 
@@ -533,11 +391,9 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
 
                     Spacer(Modifier.size(4.dp))
 
-                    Icon(
-                        painter = painterResource(R.drawable.outline_share_24),
-                        contentDescription = "Share Profile",
-                        modifier = Modifier.clickable(true, onClick = {
-                            if(!userInfo.isAnonymous) {
+                    IconButton(
+                        onClick = {
+                            if (!userInfo.isAnonymous) {
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(
@@ -548,67 +404,29 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
                                 val shareIntent =
                                     Intent.createChooser(sendIntent, "Share Profile via")
                                 context.startActivity(shareIntent)
-                            }else{
-                                Toast.makeText(context,"You're profile is local", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Your profile is local-only", Toast.LENGTH_SHORT).show()
                             }
-                        })
-                    )
-                    Spacer(Modifier.size(4.dp))
+                        }
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.outline_share_24),
+                            contentDescription = "Share Profile"
+                        )
+                    }
                     Menu(
                         isAnonymous = userInfo.isAnonymous,
                         navController = navController,
                         onConnectAccount = {
                             isConnectAccountDialogVisible = true
                         },
-                        onLogout = {
-                            viewModel.logOut {
-                                val intent = Intent(context, OnboardActivity::class.java)
-                                context.startActivity(intent)
-                                (context as Activity).finish()
-                            }
-                        },
-                        onForcePull = {
-                            if (userInfo.isAnonymous) {
-                                Toast.makeText(context, "Connect a cloud account first to pull data", Toast.LENGTH_SHORT).show()
-                            } else {
-                                hasSavedBackupForOverwrite = false
-                                isCloudPullOptionsDialogVisible = true
-                            }
-                        },
-                        onBackup = {
-                            isExportPasswordDialogVisible = true
-                        },
-                        onRestore = {
-                            restoreLauncher.launch(
-                                arrayOf(
-                                    "application/json",
-                                    "text/plain",
-                                    "application/octet-stream",
-                                    "*/*"
-                                )
-                            )
-                        },
-                        onConfigureGeminiKey = {
-                            isGeminiKeyDialogVisible = true
-                        },
-                        onConfigureEngine = {
-                            isValidationEngineDialogVisible = true
-                        },
-                        onManageLocalModels = {
-                            isModelDownloadDialogVisible.value = true
-                        },
-                        isPrivacyModeEnabled = isPrivacyModeEnabled,
-                        onTogglePrivacyMode = { enabled ->
-                            viewModel.savePrivacyModeEnabled(enabled)
-                            Toast.makeText(context, "Habit Privacy Mode: " + if (enabled) "Enabled" else "Disabled", Toast.LENGTH_SHORT).show()
-                        },
-                        onMergeOfflineData = {
-                            viewModel.mergeLocalDataToCloud { success ->
-                                if (success) {
-                                    Toast.makeText(context, "Offline data successfully synced to cloud!", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(context, "Sync failed (check connectivity or account status)", Toast.LENGTH_SHORT).show()
-                                }
+                        onLogout = { mode ->
+                            viewModel.logOut(mode) {
+                                Toast.makeText(
+                                    context,
+                                    "Signed out of Amni Account. Cloud sync is now off and local data is preserved.",
+                                    Toast.LENGTH_LONG
+                                ).show()
                             }
                         }
                     )
@@ -617,9 +435,7 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val avatarCacheKey = profilePicLink?.let { link ->
-                        val localMtime = if (userInfo.isAnonymous) {
-                            File(context.filesDir, "profile").lastModified()
-                        } else 0L
+                        val localMtime = ProfileAvatarManager.getLocalAvatarFile(context)?.lastModified() ?: 0L
                         "${link}_${userInfo.last_updated}_$localMtime"
                     }
                     // Avatar
@@ -678,13 +494,64 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
                             fontWeight = FontWeight.Bold
                         )
 
-                        Text(
-                            text = if (userInfo.isAnonymous) "Guest / Offline Account" else (if (userInfo.needsSync) "Unsynced Local Changes" else "Cloud Synced [OK]"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (userInfo.isAnonymous) MaterialTheme.colorScheme.secondary else if (userInfo.needsSync) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-                        )
+                        if (userInfo.full_name.isNotBlank() && userInfo.username.isNotBlank()) {
+                            Text(
+                                text = "@${userInfo.username}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(top = 4.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    userInfo.isAnonymous -> "Offline / Local Mode"
+                                    !isCloudSyncEnabled -> "Amni Account (Sync Off)"
+                                    userInfo.needsSync -> "Unsynced Local Changes"
+                                    else -> "Cloud Synced [OK]"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (userInfo.isAnonymous || !isCloudSyncEnabled) MaterialTheme.colorScheme.secondary else if (userInfo.needsSync) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+
+                            if (userInfo.isAnonymous) {
+                                TextButton(onClick = { isConnectAccountDialogVisible = true }) {
+                                    Text("Sign In", fontSize = 12.sp)
+                                }
+                            } else if (viewModel.isGoogleAuthSupported) {
+                                if (linkedGoogleEmail.isBlank()) {
+                                    TextButton(
+                                        onClick = {
+                                            viewModel.linkWithGoogle(context) { result ->
+                                                result.onSuccess { email ->
+                                                    Toast.makeText(context, "Linked with Google ($email)", Toast.LENGTH_LONG).show()
+                                                }.onFailure { err ->
+                                                    if (err !is GoogleSupabaseAuthHelper.CancellationError) {
+                                                        Toast.makeText(context, err.message ?: "Google link failed", Toast.LENGTH_LONG).show()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Text("Link Google", fontSize = 12.sp)
+                                    }
+                                } else {
+                                    Text(
+                                        text = "Google Linked",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.align(Alignment.CenterVertically)
+                                    )
+                                }
+                            }
+                        }
                     }
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
 
 
                     // Level Progress Bar
@@ -719,90 +586,6 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
                                 progress = { xpProgress },
                                 modifier = Modifier.fillMaxSize(),
                             )
-                        }
-                    }
-
-                    if (userInfo.isAnonymous) {
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Card(
-                            colors = androidx.compose.material3.CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { isConnectAccountDialogVisible = true }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Connect Cloud Account",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    Text(
-                                        text = "Back up quests, streaks, and progress securely to your account",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                    )
-                                }
-                                TextButton(
-                                    onClick = { isConnectAccountDialogVisible = true }
-                                ) {
-                                    Text("Connect")
-                                }
-                            }
-                        }
-                    } else {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (userInfo.needsSync) "Unsynced Changes Pending" else "Cloud Sync Active",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(
-                                    onClick = {
-                                        viewModel.mergeLocalDataToCloud { success ->
-                                            Toast.makeText(
-                                                context,
-                                                if (success) "Cloud sync completed" else "Sync failed",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Refresh,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Sync", fontSize = 12.sp)
-                                }
-                                TextButton(
-                                    onClick = {
-                                        hasSavedBackupForOverwrite = false
-                                        isCloudPullOptionsDialogVisible = true
-                                    }
-                                ) {
-                                    Text("Pull", fontSize = 12.sp)
-                                }
-                            }
                         }
                     }
 
@@ -854,6 +637,122 @@ fun UserInfoScreen(viewModel: UserInfoViewModel = hiltViewModel(),navController:
                 Spacer(modifier = Modifier.height(32.dp))
 
                 InventoryBox(navController)
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                ProfileFeedbackAndDiagnosticsCard(
+                    onOpenGitHubFeedback = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW).apply {
+                                    data = "https://github.com/alhaq-studio/amniquest/issues".toUri()
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                }
+                            )
+                        }.onFailure {
+                            Toast.makeText(context, "Unable to open browser", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onCopyLogsForGitHub = {
+                        val report = AppDiagnosticLogger.buildShareableLogReport(
+                            context = context,
+                            appVersion = AppBuildConfig.VERSION_NAME,
+                            buildFlavor = AppBuildConfig.FLAVOR
+                        )
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("AmniQuest Diagnostic Report", report))
+                        Toast.makeText(
+                            context,
+                            "Sanitized diagnostic report copied for GitHub",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    onShareLogs = { shareCrashLog(context) },
+                    onViewLogs = { navController.navigate(RootRoute.DiagnosticLogs.route) }
+                )
+
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileFeedbackAndDiagnosticsCard(
+    onOpenGitHubFeedback: () -> Unit,
+    onCopyLogsForGitHub: () -> Unit,
+    onShareLogs: () -> Unit,
+    onViewLogs: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Feedback & Diagnostics",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Text(
+                text = "Share bug reports or feature ideas on GitHub. Diagnostic logs stay on-device with emails and tokens redacted until you copy or share them.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            OutlinedButton(
+                onClick = onOpenGitHubFeedback,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Feedback & Issues on GitHub")
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onCopyLogsForGitHub,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Copy Logs")
+                }
+                OutlinedButton(
+                    onClick = onShareLogs,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Share Logs")
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onViewLogs) {
+                    Text("View Diagnostic Logs")
+                }
             }
         }
     }
@@ -865,25 +764,15 @@ private fun Menu(
     isAnonymous: Boolean,
     navController: NavController,
     onConnectAccount: () -> Unit,
-    onLogout: () -> Unit,
-    onForcePull: () -> Unit,
-    onBackup: () -> Unit,
-    onRestore: () -> Unit,
-    onConfigureGeminiKey: () -> Unit,
-    onConfigureEngine: () -> Unit,
-    onManageLocalModels: () -> Unit,
-    isPrivacyModeEnabled: Boolean,
-    onTogglePrivacyMode: (Boolean) -> Unit,
-    onMergeOfflineData: () -> Unit
+    onLogout: (LogoutMode) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
     var isLogoutInfoVisible by remember { mutableStateOf(false) }
 
-    val context = LocalContext.current
     IconButton(onClick = { expanded = true }) {
         Icon(
-            imageVector = Icons.Default.MoreVert, // This is the 3-dot icon
-            contentDescription = "More Options"
+            imageVector = Icons.Default.MoreVert,
+            contentDescription = "Profile Options"
         )
     }
 
@@ -891,119 +780,33 @@ private fun Menu(
         expanded = expanded,
         onDismissRequest = { expanded = false }
     ) {
+        DropdownMenuItem(
+            text = { Text("Edit Profile") },
+            onClick = {
+                expanded = false
+                navController.navigate(RootRoute.SetupProfile.route)
+            }
+        )
+
         if (isAnonymous) {
             DropdownMenuItem(
-                text = { Text("Connect Cloud Account") },
+                text = { Text("Sign In with Amni Account") },
                 onClick = {
                     expanded = false
                     onConnectAccount()
                 }
             )
-        }
-
-        DropdownMenuItem(
-            text = { Text("Settings & Controls") },
-            onClick = {
-                expanded = false
-                navController.navigate(RootRoute.SettingsScreen.route)
-            }
-        )
-
-        DropdownMenuItem(
-            text = { Text("Log Out") },
-            onClick = {
-                isLogoutInfoVisible = true
-                expanded = false
-            }
-        )
-
-        DropdownMenuItem(
-            text = { Text("AI Validation Engine") },
-            onClick = {
-                onConfigureEngine()
-                expanded = false
-            }
-        )
-
-        DropdownMenuItem(
-            text = { Text("Manage Local AI Models") },
-            onClick = {
-                onManageLocalModels()
-                expanded = false
-            }
-        )
-
-        DropdownMenuItem(
-            text = { Text("Private Gemini API Key") },
-            onClick = {
-                onConfigureGeminiKey()
-                expanded = false
-            }
-        )
-
-        DropdownMenuItem(
-            text = {
-                androidx.compose.foundation.layout.Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Habit Privacy Mode")
-                    androidx.compose.material3.Switch(
-                        checked = isPrivacyModeEnabled,
-                        onCheckedChange = {
-                            onTogglePrivacyMode(it)
-                            expanded = false
-                        }
-                    )
-                }
-            },
-            onClick = {
-                onTogglePrivacyMode(!isPrivacyModeEnabled)
-                expanded = false
-            }
-        )
-
-        if (!isAnonymous) {
+        } else {
             DropdownMenuItem(
-                text = { Text("Sync Offline Data to Server") },
+                text = { Text("Sign Out") },
                 onClick = {
-                    onMergeOfflineData()
+                    isLogoutInfoVisible = true
                     expanded = false
                 }
             )
         }
 
-        DropdownMenuItem(
-            text = { Text("Export Local Backup") },
-            onClick = {
-                onBackup()
-                expanded = false
-            }
-        )
-
-        DropdownMenuItem(
-            text = { Text("Import Local Backup") },
-            onClick = {
-                onRestore()
-                expanded = false
-            }
-        )
-
-        DropdownMenuItem(
-            text = { Text("Communicate with us") },
-            onClick = {
-                navController.navigate(RootRoute.ShowSocials.route)
-                expanded = false
-            }
-        )
-        DropdownMenuItem(
-            text = { Text("Donate") },
-            onClick = {
-                navController.navigate(RootRoute.ShowSocials.route)
-                expanded = false
-            }
-        )
+        HorizontalDivider()
 
         DropdownMenuItem(
             text = { Text("Open Tutorial") },
@@ -1012,74 +815,24 @@ private fun Menu(
                 expanded = false
             }
         )
+
         DropdownMenuItem(
-            text = { Text("Share Crash Log") },
+            text = { Text("Support & Community") },
             onClick = {
-                shareCrashLog(context)
+                navController.navigate(RootRoute.ShowSocials.route)
                 expanded = false
             }
         )
-        if (!isAnonymous) {
-            DropdownMenuItem(
-                text = { Text("Pull from Cloud") },
-                onClick = {
-                    onForcePull()
-                    expanded = false
-                }
-            )
-        }
     }
 
     if (isLogoutInfoVisible) {
-        BasicAlertDialog(
-            {
+        LogoutOptionsDialog(
+            onConfirm = { mode ->
                 isLogoutInfoVisible = false
-            }
-
-        ) {
-            Surface {
-                Column(
-                    modifier = Modifier
-                        .padding(20.dp)
-                        .width(IntrinsicSize.Min),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "Are you sure you want to log out?",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    if (isAnonymous) {
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Text(
-                            text =
-                                "You will lose all your quests, progress, stats and everything if you log out.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    Row(
-                        horizontalArrangement = Arrangement.End,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        TextButton(onClick = {
-                            isLogoutInfoVisible = false
-                        }) {
-                            Text("Cancel")
-                        }
-                        TextButton(onClick = {
-                            onLogout()
-                        }) {
-                            Text("Log Out", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
-            }
-        }
+                onLogout(mode)
+            },
+            onDismiss = { isLogoutInfoVisible = false }
+        )
     }
 }
 
@@ -1181,21 +934,35 @@ fun ActiveBoostsItem(
 
 
 fun shareCrashLog(context: Context) {
-    val logFile = File(context.filesDir, "crash_log.txt")
-    if (!logFile.exists()) {
-        Toast.makeText(context, "No crash logs found", Toast.LENGTH_SHORT).show()
+    val logFile = AppDiagnosticLogger.getLogFile(context)
+    if (!logFile.exists() || logFile.length() == 0L) {
+        Toast.makeText(context, "No warnings, errors, or crashes recorded", Toast.LENGTH_SHORT).show()
         return
     }
 
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", logFile)
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "Crash Log")
+        putExtra(
+            Intent.EXTRA_SUBJECT,
+            "AmniQuest Diagnostic Logs (${AppBuildConfig.VERSION_NAME}-${AppBuildConfig.FLAVOR})"
+        )
+        putExtra(
+            Intent.EXTRA_TEXT,
+            "AmniQuest ${AppBuildConfig.VERSION_NAME} (${AppBuildConfig.FLAVOR}) sanitized diagnostic logs attached."
+        )
         putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = android.content.ClipData.newRawUri("AmniQuest Diagnostic Logs", uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
-    context.startActivity(Intent.createChooser(intent, "Share Crash Log"))
+    val chooser = Intent.createChooser(intent, "Share Diagnostic Logs").apply {
+        if (context !is Activity) {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(chooser)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

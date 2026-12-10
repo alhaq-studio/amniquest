@@ -743,7 +743,6 @@ class AiSnapQuestViewVM @Inject constructor(
 
     fun buildAiMismatchDiagnosticPreview(
         userNote: String = "",
-        attachPhoto: Boolean = true,
         includeUserId: Boolean = false
     ): AiMismatchReport {
         val settingsSp = context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
@@ -756,7 +755,6 @@ class AiSnapQuestViewVM @Inject constructor(
             "local" -> modelsSp.getString("selected_one_shot_model", "none") ?: "none"
             else -> "gemini-api"
         }
-        val photoExists = File(context.filesDir, AI_SNAP_PIC).exists()
         val questTitle = try {
             commonQuestInfo.title
         } catch (_: UninitializedPropertyAccessException) {
@@ -771,7 +769,8 @@ class AiSnapQuestViewVM @Inject constructor(
             confidence_scores = lastConfidenceSummary.value ?: "",
             failure_reason = results.value?.reason ?: error.value ?: "",
             user_note = userNote.trim(),
-            photo_attached = attachPhoto && photoExists,
+            photo_attached = false,
+            photo_storage_path = null,
             device_model = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
             android_api_level = Build.VERSION.SDK_INT,
             app_version = BuildConfig.VERSION_NAME,
@@ -790,37 +789,18 @@ class AiSnapQuestViewVM @Inject constructor(
 
     fun submitAiMismatchFeedback(
         userNote: String,
-        attachPhoto: Boolean,
         callerContext: Context = context,
         onComplete: (submittedViaCloud: Boolean) -> Unit
     ) {
         if (isSubmittingFeedback.value) return
         viewModelScope.launch(Dispatchers.IO) {
             isSubmittingFeedback.value = true
-            val report = buildAiMismatchDiagnosticPreview(userNote, attachPhoto, includeUserId = true)
+            // Strictly metadata-only: never upload captured images from ai_feedback.
+            val report = buildAiMismatchDiagnosticPreview(userNote, includeUserId = true)
             var submittedViaCloud = false
             try {
                 if (isDeviceOnline() && Supabase.isInitialized()) {
-                    var uploadedPhotoPath: String? = null
-                    val photoFile = File(context.filesDir, AI_SNAP_PIC)
-                    if (attachPhoto && photoFile.exists()) {
-                        val compressedFile = resizeAndCompressImage(photoFile, maxSize = 1080, quality = 70)
-                        val imageBytes = compressedFile.readBytes()
-                        val ownerSegment = Supabase.currentUserIdOrNull() ?: "anonymous"
-                        val objectPath = "$ownerSegment/${UUID.randomUUID()}.jpg"
-                        Supabase.supabase.storage
-                            .from("amniquest-ai-feedback")
-                            .upload(
-                                path = objectPath,
-                                data = imageBytes,
-                                options = {
-                                    upsert = false
-                                }
-                            )
-                        uploadedPhotoPath = objectPath
-                    }
-                    val finalReport = report.copy(photo_storage_path = uploadedPhotoPath)
-                    Supabase.supabase.postgrest["ai_feedback"].insert(finalReport)
+                    Supabase.supabase.postgrest["ai_feedback"].insert(report)
                     submittedViaCloud = true
                 }
             } catch (e: Throwable) {
@@ -843,7 +823,6 @@ class AiSnapQuestViewVM @Inject constructor(
                 } else {
                     shareAiMismatchReportViaIntent(
                         report = report,
-                        attachPhoto = attachPhoto,
                         callerContext = callerContext
                     )
                     onComplete(false)
@@ -854,41 +833,18 @@ class AiSnapQuestViewVM @Inject constructor(
 
     fun shareAiMismatchReportViaIntent(
         report: AiMismatchReport,
-        attachPhoto: Boolean,
         callerContext: Context = context
     ) {
         val shareText = formatAiMismatchShareText(report)
-        val photoFile = File(context.filesDir, AI_SNAP_PIC)
-        val shouldAttach = attachPhoto && photoFile.exists()
-
-        val sendIntent = if (shouldAttach) {
-            val photoUri = FileProvider.getUriForFile(
-                callerContext,
-                "${callerContext.packageName}.provider",
-                photoFile
-            )
-            Intent(Intent.ACTION_SEND).apply {
-                type = "image/jpeg"
-                putExtra(Intent.EXTRA_SUBJECT, "AmniQuest AI Mismatch Report: ${report.quest_title.ifBlank { "AI Snap" }}")
-                putExtra(Intent.EXTRA_TEXT, shareText)
-                putExtra(Intent.EXTRA_STREAM, photoUri)
-                clipData = ClipData.newRawUri("Quest Photo", photoUri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        } else {
-            Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "AmniQuest AI Mismatch Report: ${report.quest_title.ifBlank { "AI Snap" }}")
-                putExtra(Intent.EXTRA_TEXT, shareText)
-            }
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "AmniQuest AI Mismatch Report: ${report.quest_title.ifBlank { "AI Snap" }}")
+            putExtra(Intent.EXTRA_TEXT, shareText)
         }
 
         val chooser = Intent.createChooser(sendIntent, "Send AI Mismatch Report").apply {
             if (callerContext !is Activity) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (shouldAttach) {
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
 

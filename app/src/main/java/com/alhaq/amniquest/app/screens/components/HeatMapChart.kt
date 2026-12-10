@@ -25,12 +25,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.toLowerCase
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -52,6 +55,8 @@ import kotlinx.datetime.todayIn
 import com.alhaq.amniquest.app.theme.LocalCustomTheme
 import com.alhaq.amniquest.backed.repositories.QuestRepository
 import com.alhaq.amniquest.backed.repositories.StatsRepository
+import com.alhaq.amniquest.data.CommonQuestInfo
+import com.alhaq.amniquest.data.StatsInfo
 import javax.inject.Inject
 import kotlin.time.ExperimentalTime
 
@@ -59,14 +64,15 @@ import kotlin.time.ExperimentalTime
 data class DailyQuestInfo(
     val date: LocalDate,
     val quests: List<String>,
-    val isPlaceholder: Boolean = false
+    val isPlaceholder: Boolean = false,
+    val isFuture: Boolean = false
 )
 
 // --- Constants for easy adjustments ---
-private val CELL_SIZE = 12.dp
-private val CELL_SPACING = 3.dp
+private val CELL_SIZE = 14.dp
+private val CELL_SPACING = 4.dp
 private val MONTH_SPACING = 8.dp // Space between months in the grid
-private val DAY_LABEL_WIDTH = 32.dp
+private val DAY_LABEL_WIDTH = 34.dp
 private val MONTH_LABEL_HEIGHT = 20.dp
 
 @HiltViewModel
@@ -75,30 +81,30 @@ class HeatMapChartVM @Inject constructor(
     val statsRepository: StatsRepository
 ): ViewModel() {
     var successfulDates: MutableStateFlow<Map<LocalDate, List<String>>> = MutableStateFlow<Map<LocalDate, List<String>>>(emptyMap())
+    var allStatsByDate: MutableStateFlow<Map<LocalDate, List<StatsInfo>>> = MutableStateFlow(emptyMap())
     var allQuestTitles = MutableStateFlow<Map<String, String>>(emptyMap())
+    var allQuests = MutableStateFlow<List<CommonQuestInfo>>(emptyList())
 
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            loadStats()
-            loadAllQuestTitles()
+            statsRepository.getAllStatsForUser().collect { allStats ->
+                val result = mutableMapOf<LocalDate, MutableList<String>>()
+                val fullMap = mutableMapOf<LocalDate, MutableList<StatsInfo>>()
+                for (stat in allStats) {
+                    result.getOrPut(stat.date) { mutableListOf() }.add(stat.quest_id)
+                    fullMap.getOrPut(stat.date) { mutableListOf() }.add(stat)
+                }
+                successfulDates.value = result
+                allStatsByDate.value = fullMap
+            }
         }
-    }
-
-    suspend fun loadStats() {
-        val allStats = statsRepository.getAllStatsForUser().first().toMutableList()
-
-        val result = mutableMapOf<LocalDate, MutableList<String>>()
-        for (stat in allStats) {
-            val list = result.getOrPut(stat.date) { mutableListOf() }
-            list.add(stat.quest_id)
+        viewModelScope.launch(Dispatchers.IO) {
+            questRepository.getAllQuests().collect { quests ->
+                allQuestTitles.value = quests.associate { it.id to it.title }
+                allQuests.value = quests
+            }
         }
-        successfulDates.value = result
-    }
-
-
-    suspend fun loadAllQuestTitles(){
-        allQuestTitles.value =  questRepository.getAllQuests().first().associate { it.id to it.title }
     }
 }
 
@@ -106,42 +112,47 @@ class HeatMapChartVM @Inject constructor(
 @Composable
 fun HeatMapChart(
     modifier: Modifier = Modifier,
+    accountStartDate: LocalDate? = null,
     viewModel: HeatMapChartVM = hiltViewModel()
 ) {
     val statsMap by viewModel.successfulDates.collectAsState()
+    val allStatsByDate by viewModel.allStatsByDate.collectAsState()
     val allQuestTitles by viewModel.allQuestTitles.collectAsState()
+    val allQuests by viewModel.allQuests.collectAsState()
 
 
     val currentSystemTimeZone = remember { TimeZone.currentSystemDefault() }
 
-    // Determine the date range and pad with empty days
-    val dateRange = remember(statsMap) {
-        val today = kotlin.time.Clock.System.todayIn(currentSystemTimeZone)
-
-        // The start date is still calculated from the first data point or today.
-        val minDate = statsMap.keys.minOrNull() ?: today
+    // Determine the continuous date range from account start (or earliest stat) through upcoming months / New Year
+    val today = remember(statsMap) { kotlin.time.Clock.System.todayIn(currentSystemTimeZone) }
+    val dateRange = remember(statsMap, accountStartDate, today) {
+        val minDate = listOfNotNull(accountStartDate, statsMap.keys.minOrNull())
+            .minOrNull()
+            ?.let { if (it > today) today else it }
+            ?: today
         val daysFromMondayStart = minDate.dayOfWeek.isoDayNumber - DayOfWeek.MONDAY.isoDayNumber
         val startDate = minDate.minus(daysFromMondayStart, DateTimeUnit.DAY)
 
-        // The end date is now forced to extend to the start of the next year.
-        val nextYear = today.year + 1
-        val endOfYearTarget = LocalDate(nextYear, Month.JANUARY, 1)
-
-        // We still pad the final week to the following Sunday for a complete grid.
-        val daysToSundayEnd = DayOfWeek.SUNDAY.isoDayNumber - endOfYearTarget.dayOfWeek.isoDayNumber
-        val endDate = endOfYearTarget.plus(daysToSundayEnd, DateTimeUnit.DAY)
+        val futureHorizon = today.plus(180, DateTimeUnit.DAY)
+        val maxDate = maxOf(futureHorizon, statsMap.keys.maxOrNull() ?: today)
+        val daysToSundayEnd = DayOfWeek.SUNDAY.isoDayNumber - maxDate.dayOfWeek.isoDayNumber
+        val endDate = maxDate.plus(daysToSundayEnd, DateTimeUnit.DAY)
 
         startDate to endDate
     }
 
-    val allDaysData = remember(dateRange, statsMap) {
+    val allDaysData = remember(dateRange, statsMap, today) {
         val (startDate, endDate) = dateRange
         val days = mutableListOf<DailyQuestInfo>()
         var currentDate = startDate
         while (currentDate <= endDate) {
             val questsForDate = statsMap[currentDate] ?: emptyList()
             days.add(
-                DailyQuestInfo(date = currentDate, quests = questsForDate)
+                DailyQuestInfo(
+                    date = currentDate,
+                    quests = questsForDate,
+                    isFuture = currentDate > today && questsForDate.isEmpty()
+                )
             )
             currentDate = currentDate.plus(1, DateTimeUnit.DAY)
         }
@@ -157,15 +168,30 @@ fun HeatMapChart(
             .toSortedMap() // Ensure weeks are ordered
     }
 
-    // Group weeks by the month they primarily belong to for label positioning
+    // Group weeks by (year, month) so multi-year data stays chronologically separated
     val monthLabelsData = remember(weeksData) {
-        weeksData.keys.groupBy { it.month }
-            .mapValues { entry -> entry.value.size } // Month -> Number of weeks starting in it
+        weeksData.keys.groupBy { it.year to it.month }
             .toList()
-            .sortedBy { it.first } // Sort months chronologically
+            .sortedWith(compareBy({ it.first.first }, { it.first.second }))
+            .map { (yearMonth, weeks) -> Triple(yearMonth.first, yearMonth.second, weeks.size) }
+    }
+
+    val todayWeekStart = remember(today) {
+        val daysFromMonday = today.dayOfWeek.isoDayNumber - DayOfWeek.MONDAY.isoDayNumber
+        today.minus(daysFromMonday, DateTimeUnit.DAY)
+    }
+    val todayWeekIndex = remember(weeksData, todayWeekStart) {
+        weeksData.keys.indexOf(todayWeekStart).coerceAtLeast(0)
     }
 
     val horizontalScrollState = rememberScrollState()
+    LaunchedEffect(weeksData.size, todayWeekIndex) {
+        val total = weeksData.size.coerceAtLeast(1)
+        if (horizontalScrollState.maxValue > 0) {
+            val target = (horizontalScrollState.maxValue * (todayWeekIndex.toFloat() / total)).toInt()
+            horizontalScrollState.scrollTo(target.coerceIn(0, horizontalScrollState.maxValue))
+        }
+    }
     var selectedDayInfo = remember { mutableStateOf<DailyQuestInfo?>(null) }
 
     Column(modifier = modifier) {
@@ -177,7 +203,10 @@ fun HeatMapChart(
             DayLabelsColumn()
 
             Column {
-                MonthLabelsRow(monthLabelsData = monthLabelsData)
+                MonthLabelsRow(
+                    monthLabelsData = monthLabelsData,
+                    currentYear = today.year
+                )
                 Spacer(modifier = Modifier.height(4.dp))
                 ContributionGrid(
                     weeksData = weeksData,
@@ -186,14 +215,16 @@ fun HeatMapChart(
             }
         }
         if(selectedDayInfo.value!=null) {
+            val day = selectedDayInfo.value!!
             QuestTooltip(
-                dailyInfo = selectedDayInfo.value!!,
+                dailyInfo = day,
                 questTitleList = allQuestTitles,
+                dayStats = allStatsByDate[day.date].orEmpty(),
+                allQuests = allQuests,
                 onDismiss = {
                     selectedDayInfo.value = null
                 }
             )
-
         }
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -211,9 +242,6 @@ private fun DayLabelsColumn(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(CELL_SPACING) // Match grid spacing
     ) {
-        val daysToShow =
-            listOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY, DayOfWeek.SUNDAY)
-        // DayOfWeek.entries is deprecated, use standard list
         listOf(
             DayOfWeek.MONDAY,
             DayOfWeek.TUESDAY,
@@ -223,17 +251,22 @@ private fun DayLabelsColumn(modifier: Modifier = Modifier) {
             DayOfWeek.SATURDAY,
             DayOfWeek.SUNDAY
         ).forEach { day ->
-            if (day in daysToShow) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(CELL_SIZE),
+                contentAlignment = Alignment.CenterEnd
+            ) {
                 Text(
                     text = day.name.take(3)
                         .toLowerCase(Locale.current)
                         .replaceFirstChar { it.titlecase() },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                    modifier = Modifier.height(CELL_SIZE) // Match cell height
+                    fontSize = 10.sp,
+                    lineHeight = 11.sp,
+                    maxLines = 1,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                    modifier = Modifier.padding(end = 6.dp)
                 )
-            } else {
-                Spacer(modifier = Modifier.height(CELL_SIZE))
             }
         }
     }
@@ -241,24 +274,30 @@ private fun DayLabelsColumn(modifier: Modifier = Modifier) {
 
 @Composable
 private fun MonthLabelsRow(
-    monthLabelsData: List<Pair<Month, Int>> // List of (Month, numberOfWeeks)
+    monthLabelsData: List<Triple<Int, Month, Int>>, // (Year, Month, numberOfWeeks)
+    currentYear: Int
 ) {
     Row(
         modifier = Modifier.height(MONTH_LABEL_HEIGHT),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        monthLabelsData.forEachIndexed { index, (month, weekCount) ->
+        monthLabelsData.forEachIndexed { index, (year, month, weekCount) ->
             val totalWidth = (CELL_SIZE * weekCount) + (CELL_SPACING * (weekCount - 1))
             if (index > 0) {
                 Spacer(modifier = Modifier.width(MONTH_SPACING))
             }
+            val monthShort = month.name.take(3)
+                .toLowerCase(Locale.current)
+                .replaceFirstChar { it.titlecase() }
+            val labelText = if (year != currentYear) "$monthShort '${year % 100}" else monthShort
+            val isFutureYear = year > currentYear
             Text(
-                text = month.name.take(3)
-                    .toLowerCase(Locale.current)
-                    .replaceFirstChar { it.titlecase() },
+                text = labelText,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                modifier = Modifier.width(totalWidth) // Assign width to push next label
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isFutureYear) 0.4f else 0.7f),
+                modifier = Modifier
+                    .width(totalWidth)
+                    .then(if (isFutureYear) Modifier.blur(1.dp) else Modifier)
             )
         }
     }
@@ -326,8 +365,9 @@ fun ContributionCell(
         modifier = Modifier
             .size(CELL_SIZE)
             .clip(MaterialTheme.shapes.extraSmall)
+            .then(if (day.isFuture) Modifier.alpha(0.32f).blur(1.2.dp) else Modifier)
             .background(cellColor)
-            .clickable(enabled = !day.isPlaceholder) { // Only allow clicking actual data
+            .clickable(enabled = !day.isPlaceholder && !day.isFuture) {
                 onClick(day)
             }
     )
@@ -378,27 +418,51 @@ fun ContributionLegend(modifier: Modifier = Modifier) {
 
 
 @Composable
-fun QuestTooltip(dailyInfo: DailyQuestInfo, onDismiss: ()-> Unit, questTitleList: Map<String, String>) {
-    val filteredQuestTitles = remember { mutableStateOf(mapOf<String, String>()) }
-
-        LaunchedEffect(Unit) {
-            val tempMap = mutableMapOf<String, String>()
-            dailyInfo.quests.forEach {
-                tempMap[it] = questTitleList[it].toString()
+fun QuestTooltip(
+    dailyInfo: DailyQuestInfo,
+    onDismiss: () -> Unit,
+    questTitleList: Map<String, String>,
+    dayStats: List<StatsInfo> = emptyList(),
+    allQuests: List<CommonQuestInfo> = emptyList()
+) {
+    val doneEntries = remember(dailyInfo, dayStats, questTitleList) {
+        if (dayStats.isNotEmpty()) {
+            dayStats.filter { !it.isSkipped }.map { stat ->
+                questTitleList[stat.quest_id] ?: "Archived Quest"
             }
-            filteredQuestTitles.value = tempMap
+        } else {
+            dailyInfo.quests.map { id -> questTitleList[id] ?: "Archived Quest" }
         }
-    Dialog(onDismissRequest = {
-        onDismiss()
-    }) {
+    }
+    val skippedEntries = remember(dayStats, questTitleList) {
+        dayStats.filter { it.isSkipped }.map { stat ->
+            val title = questTitleList[stat.quest_id] ?: "Archived Quest"
+            val reason = stat.skipReason?.takeIf { it.isNotBlank() }
+            if (reason != null) "$title ($reason)" else title
+        }
+    }
+    val notDoneEntries = remember(dailyInfo, dayStats, allQuests) {
+        val attemptedIds = if (dayStats.isNotEmpty()) {
+            dayStats.map { it.quest_id }.toSet()
+        } else {
+            dailyInfo.quests.toSet()
+        }
+        allQuests.filter { q ->
+            val createdOk = runCatching { LocalDate.parse(q.created_on) }
+                .getOrNull()?.let { it <= dailyInfo.date } ?: true
+            val scheduledOnDay = q.selected_days.any { it.name == dailyInfo.date.dayOfWeek.name.take(3) }
+            !q.is_destroyed && createdOk && scheduledOnDay && q.id !in attemptedIds
+        }.map { it.title }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
         Card(
             modifier = Modifier.padding(8.dp)
         ) {
             Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Format date string manually
                 val dayName =
                     dailyInfo.date.dayOfWeek.name.toLowerCase(Locale.current)
                         .replaceFirstChar { it.titlecase() }
@@ -408,32 +472,73 @@ fun QuestTooltip(dailyInfo: DailyQuestInfo, onDismiss: ()-> Unit, questTitleList
                 val dateText =
                     "$dayName, $monthName ${dailyInfo.date.dayOfMonth}, ${dailyInfo.date.year}"
 
-                val questCount = dailyInfo.quests.size
-
                 Text(
                     text = dateText,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
 
-                val questText = if (questCount == 0) {
-                    "No quests attempted."
+                Text(
+                    text = "Done (${doneEntries.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (doneEntries.isEmpty()) {
+                    Text(
+                        text = "None",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 } else {
-                    "$questCount ${if (questCount == 1) "Quest" else "Quests"} Attempted"
+                    doneEntries.forEach { title ->
+                        Text(
+                            text = "- $title",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
 
                 Text(
-                    text = questText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Skipped (${skippedEntries.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.tertiary
                 )
-
-                filteredQuestTitles.value.forEach { questName ->
+                if (skippedEntries.isEmpty()) {
                     Text(
-                        text = "• ${questName.value}",
+                        text = "None",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                } else {
+                    skippedEntries.forEach { entry ->
+                        Text(
+                            text = "- $entry",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Not Done (${notDoneEntries.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.error
+                )
+                if (notDoneEntries.isEmpty()) {
+                    Text(
+                        text = "None",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    notDoneEntries.forEach { title ->
+                        Text(
+                            text = "- $title",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -444,7 +549,7 @@ fun QuestTooltip(dailyInfo: DailyQuestInfo, onDismiss: ()-> Unit, questTitleList
 @Composable
 fun HeatMapHomeScreenWrapper(modifier: Modifier){
     Column(
-        modifier = Modifier.height(200.dp),
+        modifier = modifier,
         verticalArrangement = Arrangement.Center
     ) {
         HeatMapChart(Modifier.padding(8.dp))

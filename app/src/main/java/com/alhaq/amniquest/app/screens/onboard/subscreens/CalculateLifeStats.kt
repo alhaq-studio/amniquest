@@ -78,9 +78,9 @@ fun CalculateLifeStats() {
         statsPref.edit(commit = true) { putBoolean("is_shown", true) }
     }
 
-    LaunchedEffect(animatedNumber) {
+    LaunchedEffect(Unit) {
         if(!isShown){
-            VibrationHelper.vibrate(100)
+            VibrationHelper.vibrate(50)
         }
     }
     Column(

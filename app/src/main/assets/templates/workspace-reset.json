@@ -1,0 +1,26 @@
+{
+  "content": "I, #{userName}, pledge to complete 2-Minute Workspace Reset on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "2-Minute Workspace Reset",
+    "instructions": "Before ending your workday, clear 3 items off your desk or bed.",
+    "integration_id": "SWIFT_MARK",
+    "selected_days": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+    "time_range": [17, 20],
+    "startMinuteOfDay": 1020,
+    "endMinuteOfDay": 1200,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "What small area did you reset today?",
+      "minWordCount": 10
+    },
+    "AiSnap": {
+      "taskDescription": "a tidy desk or clean workspace",
+      "features": []
+    }
+  }
+}

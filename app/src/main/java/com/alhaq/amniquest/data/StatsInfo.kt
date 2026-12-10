@@ -13,6 +13,8 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -32,6 +34,12 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import javax.inject.Singleton
 
+enum class SkipReason(val label: String) {
+    EMERGENCY("Emergency"),
+    FORGOTTEN("Forgotten"),
+    DO_NOT_CARE("Do not care")
+}
+
 @OptIn(kotlin.time.ExperimentalTime::class)
 @Entity
 @Serializable
@@ -43,6 +51,10 @@ data class StatsInfo(
     val user_id: String,
     @Serializable(with = LocalDateSerializer::class)
     val date: LocalDate = kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date,
+    @Transient
+    val isSkipped: Boolean = false,
+    @Transient
+    val skipReason: String? = null,
     @Transient
     val isSynced: Boolean = false
 )
@@ -109,12 +121,21 @@ interface StatsInfoDao {
 
 @Database(
     entities = [StatsInfo::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(StatsConverter::class)
 abstract class StatsDatabase : RoomDatabase() {
     abstract fun statsDao(): StatsInfoDao
+
+    companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE StatsInfo ADD COLUMN isSkipped INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE StatsInfo ADD COLUMN skipReason TEXT")
+            }
+        }
+    }
 }
 
 @Module
@@ -128,7 +149,9 @@ object StatsDatabaseModule {
             context,
             StatsDatabase::class.java,
             "stats_info_database"
-        ).build()
+        )
+            .addMigrations(StatsDatabase.MIGRATION_1_2)
+            .build()
     }
 
     @Provides

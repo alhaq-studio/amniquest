@@ -5,30 +5,260 @@ import android.os.Build
 import java.io.File
 import java.io.FileWriter
 import java.io.PrintWriter
+import java.io.StringWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class CrashLogger(private val context: Context) : Thread.UncaughtExceptionHandler {
+enum class DiagnosticLogLevel(val tag: String) {
+    WARN("WARN"),
+    ERROR("ERROR"),
+    CRASH("CRASH")
+}
 
-    private val logFile = File(context.filesDir, "crash_log.txt")
+data class DiagnosticLogEntry(
+    val timestamp: String,
+    val level: DiagnosticLogLevel,
+    val source: String,
+    val message: String,
+    val details: String = ""
+)
+
+/**
+ * On-device rolling diagnostic logger that strictly records ONLY warnings, errors, and crashes.
+ * Applies regex PII sanitization so emails, bearer tokens, and secrets are never persisted.
+ */
+object AppDiagnosticLogger {
+    private const val LOG_FILE_NAME = "crash_log.txt"
+    private const val MAX_LOG_BYTES = 512 * 1024 // 512 KB rolling cap
+    private val lock = Any()
+
+    @Volatile
+    private var appContext: Context? = null
+
+    private val emailRegex = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
+    private val bearerRegex = Regex("(?i)(bearer\\s+)[A-Za-z0-9._~+/=-]+")
+    private val secretParamRegex = Regex("(?i)(password|token|apikey|api_key|secret|license)\\s*[:=]\\s*[^\\s,;\"'}]+")
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    fun getLogFile(context: Context): File = File(context.filesDir, LOG_FILE_NAME)
+
+    fun sanitizePii(input: String): String {
+        var sanitized = emailRegex.replace(input, "[REDACTED_EMAIL]")
+        sanitized = bearerRegex.replace(sanitized, "$1[REDACTED_TOKEN]")
+        sanitized = secretParamRegex.replace(sanitized, "$1=[REDACTED]")
+        return sanitized
+    }
+
+    fun logWarning(source: String, message: String, throwable: Throwable? = null, context: Context? = null) {
+        appendEntry(DiagnosticLogLevel.WARN, source, message, throwable, context)
+    }
+
+    fun logError(source: String, message: String, throwable: Throwable? = null, context: Context? = null) {
+        appendEntry(DiagnosticLogLevel.ERROR, source, message, throwable, context)
+    }
+
+    fun logCrash(context: Context, throwable: Throwable) {
+        val deviceInfo = "Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})"
+        appendEntry(DiagnosticLogLevel.CRASH, "UncaughtException", deviceInfo, throwable, context)
+    }
+
+    fun appendToFile(
+        logFile: File,
+        level: DiagnosticLogLevel,
+        source: String,
+        message: String,
+        throwable: Throwable? = null
+    ) {
+        synchronized(lock) {
+            try {
+                logFile.parentFile?.mkdirs()
+                trimIfOversized(logFile)
+                val timeStamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+                val cleanSource = sanitizePii(source).replace("\n", " ").trim()
+                val cleanMessage = sanitizePii(message).replace("\n", " ").trim()
+                val stackTrace = if (throwable != null) {
+                    val sw = StringWriter()
+                    throwable.printStackTrace(PrintWriter(sw))
+                    sanitizePii(sw.toString()).trim()
+                } else {
+                    ""
+                }
+
+                FileWriter(logFile, true).use { writer ->
+                    writer.append("=== [$timeStamp] [${level.tag}] [$cleanSource] $cleanMessage ===\n")
+                    if (stackTrace.isNotEmpty()) {
+                        writer.append(stackTrace)
+                        writer.append("\n")
+                    }
+                    writer.flush()
+                }
+            } catch (_: Exception) {
+                // Never crash the app from diagnostic logging
+            }
+        }
+    }
+
+    private fun appendEntry(
+        level: DiagnosticLogLevel,
+        source: String,
+        message: String,
+        throwable: Throwable?,
+        context: Context?
+    ) {
+        val ctx = context ?: appContext ?: return
+        appendToFile(getLogFile(ctx), level, source, message, throwable)
+    }
+
+    private fun trimIfOversized(logFile: File) {
+        if (!logFile.exists() || logFile.length() <= MAX_LOG_BYTES) return
+        runCatching {
+            val content = logFile.readText(Charsets.UTF_8)
+            val keepFrom = (content.length - (MAX_LOG_BYTES / 2)).coerceAtLeast(0)
+            val nextHeader = content.indexOf("=== [", keepFrom)
+            val trimmed = if (nextHeader >= 0) content.substring(nextHeader) else content.substring(keepFrom)
+            logFile.writeText(trimmed, Charsets.UTF_8)
+        }
+    }
+
+    fun readEntries(context: Context): List<DiagnosticLogEntry> {
+        return readEntriesFromFile(getLogFile(context))
+    }
+
+    fun readEntriesFromFile(logFile: File): List<DiagnosticLogEntry> {
+        if (!logFile.exists()) return emptyList()
+        val raw = synchronized(lock) {
+            runCatching { logFile.readText(Charsets.UTF_8) }.getOrDefault("")
+        }
+        return parseLogText(raw)
+    }
+
+    fun parseLogText(raw: String): List<DiagnosticLogEntry> {
+        if (raw.isBlank()) return emptyList()
+        val entries = mutableListOf<DiagnosticLogEntry>()
+        val structuredHeader = Regex("^=== \\[(.+?)] \\[(WARN|ERROR|CRASH)] \\[(.+?)] (.*?) ===$")
+        val legacyCrashHeader = Regex("^--- Crash at (.+?) ---$")
+
+        var curTimestamp = ""
+        var curLevel: DiagnosticLogLevel? = null
+        var curSource = ""
+        var curMessage = ""
+        val curDetails = StringBuilder()
+
+        fun flushCurrent() {
+            val lvl = curLevel ?: return
+            entries.add(
+                DiagnosticLogEntry(
+                    timestamp = curTimestamp,
+                    level = lvl,
+                    source = curSource,
+                    message = curMessage,
+                    details = curDetails.toString().trim()
+                )
+            )
+            curDetails.clear()
+        }
+
+        raw.lineSequence().forEach { line ->
+            val mStructured = structuredHeader.matchEntire(line)
+            val mLegacy = if (mStructured == null) legacyCrashHeader.matchEntire(line) else null
+            when {
+                mStructured != null -> {
+                    flushCurrent()
+                    curTimestamp = mStructured.groupValues[1]
+                    curLevel = DiagnosticLogLevel.valueOf(mStructured.groupValues[2])
+                    curSource = mStructured.groupValues[3]
+                    curMessage = mStructured.groupValues[4]
+                }
+                mLegacy != null -> {
+                    flushCurrent()
+                    curTimestamp = mLegacy.groupValues[1]
+                    curLevel = DiagnosticLogLevel.CRASH
+                    curSource = "CrashLogger"
+                    curMessage = "Uncaught crash"
+                }
+                curLevel != null -> {
+                    if (line.isNotBlank() || curDetails.isNotEmpty()) {
+                        curDetails.append(line).append("\n")
+                    }
+                }
+            }
+        }
+        flushCurrent()
+        return entries.reversed()
+    }
+
+    fun buildShareableLogReport(
+        context: Context,
+        appVersion: String,
+        buildFlavor: String
+    ): String {
+        val logFile = getLogFile(context)
+        val raw = if (logFile.exists()) {
+            synchronized(lock) {
+                runCatching { logFile.readText(Charsets.UTF_8) }.getOrDefault("")
+            }
+        } else {
+            ""
+        }
+        return formatGithubDiagnosticReport(
+            rawLogs = raw,
+            appVersion = appVersion,
+            buildFlavor = buildFlavor
+        )
+    }
+
+    fun formatGithubDiagnosticReport(
+        rawLogs: String,
+        appVersion: String,
+        buildFlavor: String,
+        deviceInfo: String = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})".trim()
+    ): String {
+        val maxPayloadChars = 32_000
+        val cleanLogs = sanitizePii(rawLogs).trim()
+        val boundedLogs = if (cleanLogs.length > maxPayloadChars) {
+            val startIdx = cleanLogs.length - maxPayloadChars
+            val nextEntry = cleanLogs.indexOf("=== [", startIdx)
+            val tail = if (nextEntry >= 0) cleanLogs.substring(nextEntry) else cleanLogs.substring(startIdx)
+            "[Truncated older entries to fit clipboard]\n$tail"
+        } else {
+            cleanLogs
+        }
+
+        return buildString {
+            appendLine("## AmniQuest Diagnostic Report")
+            appendLine("- App Version: $appVersion ($buildFlavor)")
+            appendLine("- Device: $deviceInfo")
+            appendLine()
+            if (boundedLogs.isEmpty()) {
+                append("Logs: No warnings, errors, or crashes recorded.")
+            } else {
+                appendLine("### Sanitized Logs")
+                appendLine("```text")
+                appendLine(boundedLogs)
+                append("```")
+            }
+        }
+    }
+
+    fun clearLogs(context: Context) {
+        synchronized(lock) {
+            runCatching {
+                val file = getLogFile(context)
+                if (file.exists()) file.writeText("", Charsets.UTF_8)
+            }
+        }
+    }
+}
+
+class CrashLogger(private val context: Context) : Thread.UncaughtExceptionHandler {
     private val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
 
     override fun uncaughtException(thread: Thread, throwable: Throwable) {
-        try {
-            val timeStamp =
-                SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
-            val writer = FileWriter(logFile, true) // Append mode
-            writer.append("\n--- Crash at $timeStamp ---\n")
-            writer.append("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})\n")
-            val printWriter = PrintWriter(writer)
-            throwable.printStackTrace(printWriter)
-            printWriter.flush()
-            printWriter.close()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        defaultHandler?.uncaughtException(thread, throwable) // Let the system handle the crash
+        AppDiagnosticLogger.logCrash(context, throwable)
+        defaultHandler?.uncaughtException(thread, throwable)
     }
 }

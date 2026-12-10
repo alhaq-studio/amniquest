@@ -12,19 +12,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,6 +67,7 @@ fun SignUpScreen(viewModel: LoginViewModel, onAnonymousSignInSuccess: () -> Unit
 
     val focusManager = LocalFocusManager.current
     val scrollState = rememberScrollState()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     val email by viewModel.email.collectAsState()
     val password by viewModel.password.collectAsState()
@@ -75,6 +80,7 @@ fun SignUpScreen(viewModel: LoginViewModel, onAnonymousSignInSuccess: () -> Unit
 
     val isConfirmPasswordVisible by viewModel.isConfirmPasswordVisible.collectAsState()
     val signUpStep by viewModel.signUpStep.collectAsState()
+    val otpCode by viewModel.otpCode.collectAsState()
 
     val scope = rememberCoroutineScope()
 
@@ -99,7 +105,7 @@ fun SignUpScreen(viewModel: LoginViewModel, onAnonymousSignInSuccess: () -> Unit
 
             // Logo or app name
             Text(
-                text = "Quest Phone",
+                text = "AmniQuest",
                 style = MaterialTheme.typography.headlineLarge.copy(
                     fontWeight = FontWeight.Black
                 ),
@@ -240,26 +246,93 @@ fun SignUpScreen(viewModel: LoginViewModel, onAnonymousSignInSuccess: () -> Unit
                             Text("Sign Up")
                         }
                     }
+
+                    if (viewModel.isGoogleAuthSupported) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            HorizontalDivider(modifier = Modifier.weight(1f))
+                            Text(
+                                text = "or",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+                            HorizontalDivider(modifier = Modifier.weight(1f))
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = { viewModel.signInWithGoogle(context) },
+                            enabled = !isLoading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AccountCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Continue with Google")
+                        }
+                    }
                 }
 
                 SignUpStep.VERIFICATION -> {
                     Text(
-                        text = "We've sent a verification email to",
+                        text = "We've sent a 6-digit verification code to",
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
                     )
 
                     Text(
-                        text = email,
+                        text = email.trim(),
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "If you dont find the email in your inbox, please check the spam folder. (Please mark it as not spam in case so1)",
+                        text = "Enter the 6-digit code below. If you don't see the email, check your spam folder.",
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    OutlinedTextField(
+                        value = otpCode,
+                        onValueChange = { viewModel.onOtpCodeChanged(it) },
+                        label = { Text("6-Digit Code") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                focusManager.clearFocus()
+                                viewModel.verifySignUpOtp()
+                            }
+                        )
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Button(
+                        onClick = { viewModel.verifySignUpOtp() },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isLoading
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                            )
+                        } else {
+                            Text("Verify Code")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     // Resend email button
                     TextButton(
@@ -271,10 +344,10 @@ fun SignUpScreen(viewModel: LoginViewModel, onAnonymousSignInSuccess: () -> Unit
                         modifier = Modifier.align(Alignment.End),
                         enabled = !isLoading
                     ) {
-                        Text("Resend email")
+                        Text("Resend code")
                     }
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     // Back button
                     TextButton(

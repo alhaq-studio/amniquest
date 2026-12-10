@@ -11,11 +11,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import com.alhaq.amniquest.auth.AppAccountTaggingHelper
 import com.alhaq.amniquest.backed.triggerProfileSync
 import com.alhaq.amniquest.backed.triggerQuestSync
 import com.alhaq.amniquest.backed.triggerStatsSync
 import com.alhaq.amniquest.core.Supabase
 import io.github.jan.supabase.auth.auth
+import kotlinx.coroutines.withTimeoutOrNull
 import com.alhaq.amniquest.core.core.utils.getCurrentDate
 import com.alhaq.amniquest.core.core.utils.getFullTimeAfter
 import com.alhaq.amniquest.core.core.utils.isTimeOver
@@ -31,6 +33,11 @@ import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.ExperimentalTime
+
+enum class LogoutMode {
+    KEEP_LOCAL_DATA,
+    CLEAR_SYNCED_ACCOUNT_DATA
+}
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -52,6 +59,79 @@ class UserRepository @Inject constructor(
     var activeBoostsState = MutableStateFlow<Map<InventoryItem, String>>(HashMap(userInfo.active_boosts))
     var inventoryState = MutableStateFlow<Map<InventoryItem, Int>>(userInfo.inventory.toMap())
     var customizationInfoState = MutableStateFlow(snapshotCustomization())
+    var cloudSyncEnabledState = MutableStateFlow(loadCloudSyncEnabled())
+    var linkedGoogleEmailState = MutableStateFlow(loadLinkedGoogleEmail())
+
+    private fun loadLinkedGoogleEmail(): String {
+        if (userInfo.isAnonymous) return ""
+        val privateSp = context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
+        return privateSp.getString("linked_google_email", "") ?: ""
+    }
+
+    @Synchronized
+    fun setLinkedGoogleEmail(email: String?) {
+        val clean = if (userInfo.isAnonymous) "" else email?.trim().orEmpty()
+        linkedGoogleEmailState.value = clean
+        context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
+            .edit { putString("linked_google_email", clean) }
+    }
+
+    private fun loadCloudSyncEnabled(): Boolean {
+        if (userInfo.isAnonymous) return false
+        val privateSp = context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
+        return privateSp.getBoolean("cloud_sync_enabled", true)
+    }
+
+    fun isCloudSyncEnabled(): Boolean {
+        return !userInfo.isAnonymous && cloudSyncEnabledState.value
+    }
+
+    @Synchronized
+    fun setCloudSyncEnabled(enabled: Boolean): Boolean {
+        if (userInfo.isAnonymous && enabled) {
+            cloudSyncEnabledState.value = false
+            return false
+        }
+        val effective = if (userInfo.isAnonymous) false else enabled
+        cloudSyncEnabledState.value = effective
+        context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
+            .edit { putBoolean("cloud_sync_enabled", effective) }
+        return true
+    }
+
+    fun isAvatarPendingSync(): Boolean {
+        if (userInfo.isAnonymous) return false
+        val privateSp = context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
+        return privateSp.getBoolean("avatar_pending_sync", false)
+    }
+
+    @Synchronized
+    fun setAvatarPendingSync(pending: Boolean) {
+        val effective = if (userInfo.isAnonymous) false else pending
+        context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
+            .edit { putBoolean("avatar_pending_sync", effective) }
+    }
+
+    /**
+     * Persists profile edits (name, username, has_profile) locally first before any remote sync.
+     */
+    @Synchronized
+    fun saveLocalProfile(
+        fullName: String,
+        username: String,
+        hasProfile: Boolean,
+        avatarChanged: Boolean
+    ) {
+        userInfo.full_name = fullName.trim()
+        userInfo.username = username
+        userInfo.has_profile = hasProfile
+        userInfo.last_updated = System.currentTimeMillis()
+        userInfo.needsSync = !userInfo.isAnonymous
+        if (avatarChanged && !userInfo.isAnonymous) {
+            setAvatarPendingSync(true)
+        }
+        saveUserInfo(isSetLastUpdated = true)
+    }
 
     private fun snapshotCustomization(
         src: CustomizationInfo = userInfo.customization_info
@@ -110,12 +190,20 @@ class UserRepository @Inject constructor(
         sp.edit { putString("key", userId) }
         userInfo.id = userId
         userInfo.isAnonymous = false
+        cloudSyncEnabledState.value = true
+        context.getSharedPreferences("private_settings", Context.MODE_PRIVATE).edit {
+            putBoolean("is_anonymous", false)
+            putBoolean("cloud_sync_enabled", true)
+        }
         if (userInfo.username.isBlank() && email.isNotBlank()) {
             userInfo.username = email.substringBefore("@")
         }
         questRepository.rebindUserQuests(userId)
         statsRepository.rebindUserStats(userId)
         saveUserInfo(isSetLastUpdated = false)
+        CoroutineScope(Dispatchers.IO).launch {
+            AppAccountTaggingHelper.tagCurrentUserAsAmniQuest()
+        }
         triggerProfileSync(context, isFirstLoginSync = true)
         triggerQuestSync(context, isFirstSync = true)
         triggerStatsSync(context, isFirstSync = true)
@@ -125,8 +213,14 @@ class UserRepository @Inject constructor(
     fun signInAnonymously() {
         userInfo.isAnonymous = true
         userInfo.id = ""
+        userInfo.needsSync = false
+        cloudSyncEnabledState.value = false
         val sp = context.getSharedPreferences("authtoken", Context.MODE_PRIVATE)
         sp.edit { remove("key") }
+        context.getSharedPreferences("private_settings", Context.MODE_PRIVATE).edit {
+            putBoolean("is_anonymous", true)
+            putBoolean("cloud_sync_enabled", false)
+        }
         saveUserInfo(isSetLastUpdated = false)
     }
 
@@ -181,7 +275,9 @@ class UserRepository @Inject constructor(
         if (isSetLastUpdated && !userInfo.isAnonymous) {
             userInfo.last_updated = System.currentTimeMillis()
             userInfo.needsSync = true
-            triggerProfileSync(context)
+            if (isCloudSyncEnabled()) {
+                triggerProfileSync(context)
+            }
         }
         context.getSharedPreferences("user_info", Context.MODE_PRIVATE)
             .edit { putString("user_info", json.encodeToString(UserInfo.serializer(), userInfo)) }
@@ -192,8 +288,15 @@ class UserRepository @Inject constructor(
         activeBoostsState.value = HashMap(userInfo.active_boosts)
         inventoryState.value = userInfo.inventory.toMap()
         customizationInfoState.value = clonedCustomization
-        context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
-            .edit { putBoolean("habit_privacy_mode", userInfo.customization_info.habitPrivacyMode) }
+        val effectiveCloudSync = if (userInfo.isAnonymous) false else cloudSyncEnabledState.value
+        if (cloudSyncEnabledState.value != effectiveCloudSync) {
+            cloudSyncEnabledState.value = effectiveCloudSync
+        }
+        context.getSharedPreferences("private_settings", Context.MODE_PRIVATE).edit {
+            putBoolean("habit_privacy_mode", userInfo.customization_info.habitPrivacyMode)
+            putBoolean("is_anonymous", userInfo.isAnonymous)
+            putBoolean("cloud_sync_enabled", effectiveCloudSync)
+        }
     }
 
     @Synchronized
@@ -409,9 +512,26 @@ class UserRepository @Inject constructor(
         val info = userInfoJson?.let {
             json.decodeFromString<UserInfo>(it)
         } ?: UserInfo()
+        info.customization_info.purchasedThemes.addAll(com.alhaq.amniquest.data.DefaultUnlockedAssets.themes)
+        info.customization_info.purchasedWidgets.addAll(com.alhaq.amniquest.data.DefaultUnlockedAssets.widgets)
+        info.customization_info.purchasedBackgrounds.addAll(com.alhaq.amniquest.data.DefaultUnlockedAssets.backgrounds)
         val privateSp = context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
         if (privateSp.contains("habit_privacy_mode")) {
             info.customization_info.habitPrivacyMode = privateSp.getBoolean("habit_privacy_mode", false)
+        }
+        val authSp = context.getSharedPreferences("authtoken", Context.MODE_PRIVATE)
+        val cachedAuthId = authSp.getString("key", null)
+        info.isAnonymous = if (privateSp.contains("is_anonymous")) {
+            privateSp.getBoolean("is_anonymous", true)
+        } else {
+            cachedAuthId.isNullOrBlank() && info.id.isBlank()
+        }
+        if (!info.isAnonymous &&
+            cachedAuthId.isNullOrBlank() &&
+            info.id.isBlank() &&
+            Supabase.currentUserIdOrNull().isNullOrBlank()
+        ) {
+            info.isAnonymous = true
         }
         return info
     }
@@ -425,15 +545,49 @@ class UserRepository @Inject constructor(
         sharedPreferences.edit { remove("user_info") }
     }
 
-    suspend fun signOut() {
-        context.deleteSharedPreferences("crnt_pg_onboard")
-        context.deleteSharedPreferences("onboard")
-        deleteLocalUserInfoCache()
+    suspend fun signOut(mode: LogoutMode = LogoutMode.KEEP_LOCAL_DATA) {
+        if (!userInfo.isAnonymous && Supabase.isInitialized()) {
+            // Best-effort flush of pending syncs before signing out, with a short timeout so offline logout never hangs.
+            runCatching {
+                withTimeoutOrNull(4000L) {
+                    if (isCloudSyncEnabled()) {
+                        triggerProfileSync(context)
+                        triggerQuestSync(context)
+                        triggerStatsSync(context)
+                    }
+                }
+            }
+            runCatching {
+                Supabase.supabase.auth.signOut()
+            }
+        }
 
-        questRepository.deleteAll()
-        statsRepository.deleteAll()
+        context.getSharedPreferences("authtoken", Context.MODE_PRIVATE)
+            .edit { remove("key") }
+        context.getSharedPreferences("supabase_auth_pr", Context.MODE_PRIVATE)
+            .edit { clear() }
 
-        Supabase.supabase.auth.signOut()
+        cloudSyncEnabledState.value = false
+        linkedGoogleEmailState.value = ""
+        setAvatarPendingSync(false)
+        context.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
+            .edit {
+                remove("linked_google_email")
+                remove("avatar_pending_sync")
+            }
+        userInfo.id = ""
+        userInfo.isAnonymous = true
+        userInfo.needsSync = false
+
+        if (mode == LogoutMode.CLEAR_SYNCED_ACCOUNT_DATA) {
+            userInfo.username = ""
+            userInfo.full_name = ""
+            userInfo.has_profile = false
+            userInfo.fcm_tokens = emptyList()
+            ProfileAvatarManager.deleteLocalAvatar(context)
+        }
+
+        saveUserInfo(isSetLastUpdated = false)
     }
 
     fun saveFcmToken(string: String) {

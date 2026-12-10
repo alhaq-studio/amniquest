@@ -17,10 +17,10 @@
     ],
     "time_range": [
       15,
-      22
+      24
     ],
     "startMinuteOfDay": 900,
-    "endMinuteOfDay": 1320,
+    "endMinuteOfDay": 1440,
     "isHardLock": false,
     "blockScope": "DISTRACTIONS_ONLY"
   },

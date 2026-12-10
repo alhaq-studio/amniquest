@@ -45,7 +45,12 @@ val availableBackgrounds: List<String> = listOf(
     "Cyber Dune",
     "Nordic Constellation",
     "Sakura Mist",
-    "Hacker Matrix"
+    "Hacker Matrix",
+    "Paper Grain",
+    "Starfield Dust",
+    "Bento Dark",
+    "Architectural Grid",
+    "Emerald Aura"
 )
 
 /**
@@ -131,6 +136,11 @@ fun HomeBackgroundRenderer(
                 backgroundName == "Nordic Constellation" -> ConstellationBackground(primaryColor, onSurfaceColor)
                 backgroundName == "Sakura Mist" -> SakuraMistBackground(primaryColor, secondaryColor)
                 backgroundName == "Hacker Matrix" -> HackerMatrixBackground(primaryColor)
+                backgroundName == "Paper Grain" -> PaperGrainBackground(onSurfaceColor)
+                backgroundName == "Starfield Dust" -> StarfieldDustBackground(primaryColor, onSurfaceColor)
+                backgroundName == "Bento Dark" -> BentoDarkBackground(surfaceColor, primaryColor)
+                backgroundName == "Architectural Grid" -> ArchitecturalGridBackground(primaryColor, onSurfaceColor)
+                backgroundName == "Emerald Aura" -> EmeraldAuraBackground(surfaceColor, primaryColor, secondaryColor)
                 else -> { /* Solid Minimal: pure surface color */ }
             }
         }
@@ -339,4 +349,98 @@ fun HackerMatrixBackground(primaryColor: Color) {
             )
         }
     }
+}
+
+@Composable
+fun PaperGrainBackground(onSurfaceColor: Color) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val spacing = 22f
+        val cols = (size.width / spacing).toInt() + 1
+        val rows = (size.height / spacing).toInt() + 1
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                if ((r * 31 + c * 17) % 5 == 0) {
+                    drawCircle(
+                        color = onSurfaceColor.copy(alpha = 0.035f),
+                        radius = 1.2f,
+                        center = Offset(c * spacing + (r % 2) * 5f, r * spacing)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StarfieldDustBackground(primaryColor: Color, onSurfaceColor: Color) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val count = 85
+        for (i in 0 until count) {
+            val nx = ((i * 73 + 19) % 100) / 100f
+            val ny = ((i * 41 + 37) % 100) / 100f
+            val isAccent = i % 9 == 0
+            drawCircle(
+                color = if (isAccent) primaryColor.copy(alpha = 0.30f) else onSurfaceColor.copy(alpha = 0.14f),
+                radius = if (isAccent) 1.8f else 1.1f,
+                center = Offset(size.width * nx, size.height * ny)
+            )
+        }
+    }
+}
+
+@Composable
+fun BentoDarkBackground(surface: Color, primary: Color) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        surface,
+                        primary.copy(alpha = 0.04f),
+                        surface
+                    )
+                )
+            )
+    )
+}
+
+@Composable
+fun ArchitecturalGridBackground(primaryColor: Color, onSurfaceColor: Color) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val lineColor = onSurfaceColor.copy(alpha = 0.06f)
+        val cols = 4
+        val rows = 6
+        for (i in 1 until cols) {
+            val x = size.width * (i.toFloat() / cols)
+            drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+        }
+        for (j in 1 until rows) {
+            val y = size.height * (j.toFloat() / rows)
+            drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+        }
+        drawCircle(
+            color = primaryColor.copy(alpha = 0.14f),
+            radius = 3f,
+            center = Offset(size.width * 0.5f, size.height * 0.333f)
+        )
+    }
+}
+
+@Composable
+fun EmeraldAuraBackground(surface: Color, primary: Color, secondary: Color) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        secondary.copy(alpha = 0.16f),
+                        primary.copy(alpha = 0.09f),
+                        surface
+                    ),
+                    radius = 1100f
+                )
+            )
+    )
 }

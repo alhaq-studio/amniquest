@@ -44,18 +44,35 @@ open class ViewQuestVM(
         commonQuestInfo.last_completed_on = getCurrentDate()
         commonQuestInfo.synced = false
         commonQuestInfo.last_updated = System.currentTimeMillis()
-        updateQuestInDb(commonQuestInfo)
+        updateQuestInDb(commonQuestInfo, isSkipped = false, skipReason = null)
         rewardUserForQuestCompl(commonQuestInfo)
         isQuestComplete.value = true
     }
-    private fun updateQuestInDb(commonQuestInfo: CommonQuestInfo){
+
+    fun saveSkippedQuestToDb(skipReason: String) {
+        progress.value = 1f
+        commonQuestInfo.last_completed_on = getCurrentDate()
+        commonQuestInfo.synced = false
+        commonQuestInfo.last_updated = System.currentTimeMillis()
+        updateQuestInDb(commonQuestInfo, isSkipped = true, skipReason = skipReason)
+        rewardUserForQuestCompl(commonQuestInfo)
+        isQuestComplete.value = true
+    }
+
+    private fun updateQuestInDb(
+        commonQuestInfo: CommonQuestInfo,
+        isSkipped: Boolean = false,
+        skipReason: String? = null
+    ){
         viewModelScope.launch {
             questRepository.upsertQuest(commonQuestInfo)
             statsRepository.upsertStats(
                 StatsInfo(
                     id = UUID.randomUUID().toString(),
                     quest_id = commonQuestInfo.id,
-                    user_id = userRepository.getUserId()
+                    user_id = userRepository.getUserId(),
+                    isSkipped = isSkipped,
+                    skipReason = skipReason
                 )
             )
 

@@ -13,6 +13,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import dagger.hilt.android.EntryPointAccessors
 import io.github.jan.supabase.postgrest.postgrest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
@@ -25,6 +26,7 @@ import com.alhaq.amniquest.backed.repositories.StatsRepositoryEntryPoint
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.backed.repositories.UserRepositoryEntryPoint
 import com.alhaq.amniquest.core.Supabase
+import com.alhaq.amniquest.core.core.utils.AppDiagnosticLogger
 import com.alhaq.amniquest.data.StatsInfo
 import com.alhaq.amniquest.data.SyncStatus
 import kotlin.time.ExperimentalTime
@@ -69,14 +71,17 @@ class StatsSyncWorker(
     }
     @OptIn(ExperimentalTime::class)
     override suspend fun doWork(): Result {
-        if (!userRepository.userInfo.isAnonymous) {
-            Supabase.awaitSession()
-        }
-        val userId = userRepository.getUserId()
-        if (userRepository.userInfo.isAnonymous || userId.isBlank()) {
-            Log.d("StatsSyncWorker", "Skipping stats sync for anonymous user or empty id")
+        if (userRepository.userInfo.isAnonymous || !userRepository.isCloudSyncEnabled()) {
+            Log.d("StatsSyncWorker", "Skipping stats sync: offline mode or cloud sync disabled")
             sendSyncBroadcast(SyncStatus.OVER)
             return Result.success()
+        }
+        val sessionUserId = Supabase.awaitSession()
+        val userId = sessionUserId ?: userRepository.getUserId()
+        if (sessionUserId.isNullOrBlank() || userId.isBlank()) {
+            AppDiagnosticLogger.logWarning("StatsSyncWorker", "Skipping stats sync: no active Supabase session")
+            sendSyncBroadcast(SyncStatus.OVER)
+            return Result.failure()
         }
 
         runCatching { setForegroundAsync(createForegroundInfo(context)) }
@@ -97,8 +102,12 @@ class StatsSyncWorker(
             }
 
             Log.d("StatsSyncWorker", "Stats sync completed successfully")
+        } catch (e: CancellationException) {
+            sendSyncBroadcast(SyncStatus.OVER)
+            throw e
         } catch (e: Exception) {
             Log.e("StatsSyncWorker", "Stats sync failed", e)
+            AppDiagnosticLogger.logError("StatsSyncWorker", "Stats sync failed", e)
             sendSyncBroadcast(SyncStatus.OVER)
             return Result.failure()
         }

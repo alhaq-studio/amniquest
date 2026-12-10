@@ -64,8 +64,13 @@ fun triggerProfileSync(
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .build()
 
+        val policy = if (isFirstLoginSync || forceOverwriteLocal) {
+            ExistingWorkPolicy.APPEND_OR_REPLACE
+        } else {
+            ExistingWorkPolicy.KEEP
+        }
         WorkManager.getInstance(context)
-            .enqueueUniqueWork("profile_sync", ExistingWorkPolicy.REPLACE, workRequest)
+            .enqueueUniqueWork("profile_sync", policy, workRequest)
     } catch (e: Exception) {
         Log.e("Sync", "Error starting profile sync: ${e.message}", e)
     }
@@ -91,8 +96,13 @@ fun triggerStatsSync(
             .setInputData(input)
             .build()
 
+        val policy = if (isFirstSync || pullAllForToday || forceOverwriteLocal) {
+            ExistingWorkPolicy.APPEND_OR_REPLACE
+        } else {
+            ExistingWorkPolicy.KEEP
+        }
         WorkManager.getInstance(context)
-            .enqueueUniqueWork("stat_sync", ExistingWorkPolicy.REPLACE, workRequest)
+            .enqueueUniqueWork("stat_sync", policy, workRequest)
     } catch (e: Exception) {
         Log.e("Sync", "Error starting stats sync: ${e.message}", e)
     }
@@ -118,8 +128,13 @@ fun triggerQuestSync(
             .setInputData(input.build())
             .build()
 
+        val policy = if (isFirstSync || pullForQuest != null || forceOverwriteLocal) {
+            ExistingWorkPolicy.APPEND_OR_REPLACE
+        } else {
+            ExistingWorkPolicy.KEEP
+        }
         WorkManager.getInstance(context)
-            .enqueueUniqueWork("quest_sync", ExistingWorkPolicy.REPLACE, workRequest)
+            .enqueueUniqueWork("quest_sync", policy, workRequest)
     } catch (e: Exception) {
         Log.e("Sync", "Error starting quest sync: ${e.message}", e)
     }

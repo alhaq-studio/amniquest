@@ -43,12 +43,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.jeziellago.compose.markdowntext.MarkdownText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import com.alhaq.amniquest.backed.repositories.QuestRepository
 import com.alhaq.amniquest.backed.repositories.UserRepository
+import com.alhaq.amniquest.data.TemplateContent
+import com.alhaq.amniquest.data.json
+import com.alhaq.amniquest.data.toAdv
+import java.util.UUID
 import javax.inject.Inject
 
 open class OnboardingContent {
@@ -68,8 +74,35 @@ open class OnboardingContent {
 
 
 @HiltViewModel
-class OnboarderViewModel @Inject constructor(application: Application,
-  private val userRepository: UserRepository) : AndroidViewModel(application) {
+class OnboarderViewModel @Inject constructor(
+    application: Application,
+    private val userRepository: UserRepository,
+    private val questRepository: QuestRepository
+) : AndroidViewModel(application) {
+
+    fun seedStarterQuests(templateIds: Set<String>) {
+        if (templateIds.isEmpty()) return
+        val appContext = getApplication<Application>()
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            templateIds.forEach { tid ->
+                runCatching {
+                    val raw = appContext.assets.open("templates/$tid.json").bufferedReader().use { it.readText() }
+                    val data = json.decodeFromString<TemplateContent>(raw)
+                    val base = data.basicQuest
+                    val existing = questRepository.getQuest(base.title)
+                    if (existing == null) {
+                        val quest = base.copy(
+                            id = UUID.randomUUID().toString(),
+                            quest_json = data.questExtra.getQuestJson(base.integration_id.toAdv()),
+                            synced = false,
+                            last_updated = System.currentTimeMillis()
+                        )
+                        questRepository.upsertQuest(quest)
+                    }
+                }
+            }
+        }
+    }
 
 
     private val _currentPage = MutableStateFlow(0)
@@ -116,10 +149,11 @@ fun OnBoarderView(
     val currentPage = viewModel.currentPage.collectAsState()
     val isNextEnabled = viewModel.isNextEnabled.collectAsState()
 
+    val safeInitialPage = currentPage.value.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
     val isFirstPage = currentPage.value == 0
-    val isLastPage = currentPage.value == pages.size - 1
+    val isLastPage = currentPage.value >= pages.size - 1
 
-    val pagerState = rememberPagerState(pageCount = { pages.size }, initialPage = currentPage.value)
+    val pagerState = rememberPagerState(pageCount = { pages.size }, initialPage = safeInitialPage)
 
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage }.collect { page ->

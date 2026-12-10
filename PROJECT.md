@@ -87,6 +87,15 @@ Unified in `app/src/main/` across all build variants. Tracks 8 real-time evaluat
 | 6 | Gamification & Theme Suite | Leveling, streak management, coin store, virtual pet, and 7 canvas themes | **COMPLETED** |
 | 7 | Enhanced Backup & Biometric Lock | AES-256-CBC encrypted backups via WorkManager and biometric habit privacy mode | **COMPLETED** |
 
+### UX, Habit Science & Reminder Redesign Roadmap (P0 / P1 / P2)
+For full external behavioral/Islamic psychology research, codebase UX audit, and template specifications, refer to [docs/UX_HABIT_RESEARCH_AND_REDESIGN.md](docs/UX_HABIT_RESEARCH_AND_REDESIGN.md).
+
+| Priority | Milestone | Scope | Status |
+| :--- | :--- | :--- | :--- |
+| **P0** | Critical Bugs, Deep Links & Hygiene | Register `BootReceiver`, fix `MainActivity.onNewIntent` / cold-launch back stack, `goAsync()` & unique PendingIntents, hoist `NotificationScheduler` helpers, fix `BaseQuestStatsView` streak/average/delete bugs, `HeatMapChart` & `DeepFocusQuestView` bugs, Android 13+ notification soft-lock, legacy `"Quest Phone"` branding, and remove emojis/hostile copy (`quest_guilt.txt`, `CommonSetBaseQuest.kt`). | **COMPLETED** |
+| **P1** | Core UX, Tracking & Reminder Architecture | Expand `AmniDesignSystem.kt`, reactive Home `StateFlow` + `"+N more"`, 1-tap inline `SWIFT_MARK` check-off, 1-tap Settings, `AmniBottomSheet` migration, 4-step onboarding with starter packs, progressive disclosure in `SetupTemplate`, rolling 30-day consistency + 1-day grace, Reflection Journal History viewer, and minute-precision cue-based reminders with `Mark Done` / `Snooze 15m`. | **COMPLETED** |
+| **P2** | Expanded Templates & Behavioral Polish | Rebalance `all.json` into 5 intent-ordered categories, add 12 upgraded/new templates with 2-minute versions and Salah/routine cues, Starter Packs carousel, 66-day automaticity progress, Tawbah / Fresh Start recovery flow, inline "Shine" feedback + Niyyah prompt, reminder fading, Khushu'/Dhikr unlock pause, and Room migration for reflections + rich completion metadata. | **COMPLETED** |
+
 ### Future Roadmap
 | Version | Target Feature / Initiative | Description | Status |
 | :--- | :--- | :--- | :--- |

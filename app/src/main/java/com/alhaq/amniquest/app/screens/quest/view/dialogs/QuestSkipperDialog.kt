@@ -44,8 +44,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
+import com.alhaq.amniquest.app.screens.components.AmniFilterChip
 import com.alhaq.amniquest.app.screens.quest.view.ViewQuestVM
 import com.alhaq.amniquest.core.core.utils.VibrationHelper
+import com.alhaq.amniquest.data.SkipReason
 import com.alhaq.amniquest.data.game.InventoryItem
 import kotlin.math.roundToInt
 
@@ -74,6 +76,7 @@ fun QuestSkipperDialog(viewModel: ViewQuestVM) {
 
     var isPressed by remember { mutableStateOf(false) }
     var pressProgress by remember { mutableFloatStateOf(0f) }
+    var selectedReason by remember { mutableStateOf<SkipReason?>(null) }
 
     val animatedProgress by animateFloatAsState(
         targetValue = pressProgress,
@@ -81,8 +84,9 @@ fun QuestSkipperDialog(viewModel: ViewQuestVM) {
         label = "pressProgress"
     )
 
-    LaunchedEffect(isPressed) {
-        if (isPressed) {
+    LaunchedEffect(isPressed, selectedReason) {
+        val reason = selectedReason
+        if (isPressed && reason != null) {
             val holdTime = 1500L
             val startTime = System.currentTimeMillis()
             while (isPressed) {
@@ -93,8 +97,9 @@ fun QuestSkipperDialog(viewModel: ViewQuestVM) {
                     VibrationHelper.vibrate(200)
                     viewModel.isQuestSkippedDialogVisible.value = false
                     viewModel.useItem(InventoryItem.QUEST_SKIPPER) {
-                        viewModel.saveMarkedQuestToDb()
+                        viewModel.saveSkippedQuestToDb(reason.label)
                     }
+                    selectedReason = null
                     isPressed = false
                     pressProgress = 0f
                     break
@@ -140,18 +145,47 @@ fun QuestSkipperDialog(viewModel: ViewQuestVM) {
                         style = MaterialTheme.typography.bodySmall
                     )
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = "Why do you need to skip?",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        SkipReason.entries.forEach { reason ->
+                            AmniFilterChip(
+                                label = reason.label,
+                                selected = selectedReason == reason,
+                                onClick = { selectedReason = reason }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     Row(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val canHold = selectedReason != null
                         Box(
                             modifier = Modifier
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .pointerInput(Unit) {
+                                .background(
+                                    if (canHold) MaterialTheme.colorScheme.surfaceContainerHigh
+                                    else MaterialTheme.colorScheme.surfaceContainerLow
+                                )
+                                .pointerInput(canHold) {
+                                    if (!canHold) return@pointerInput
                                     awaitEachGesture {
                                         awaitFirstDown()
                                         isPressed = true
@@ -175,10 +209,11 @@ fun QuestSkipperDialog(viewModel: ViewQuestVM) {
                             )
 
                             Text(
-                                text = "Hold to Skip",
-                                color = MaterialTheme.colorScheme.onSurface,
+                                text = if (canHold) "Hold to Skip" else "Select Reason First",
+                                color = if (canHold) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 24.dp)
+                                modifier = Modifier.padding(horizontal = 20.dp)
                             )
                         }
 
@@ -187,6 +222,7 @@ fun QuestSkipperDialog(viewModel: ViewQuestVM) {
                         IconButton(
                             onClick = {
                                 VibrationHelper.vibrate(100)
+                                selectedReason = null
                                 viewModel.isQuestSkippedDialogVisible.value = false
                             },
                         ) {

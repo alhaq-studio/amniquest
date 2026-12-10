@@ -1,6 +1,5 @@
 package com.alhaq.amniquest.core.utils
 
-import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
@@ -11,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.alhaq.amniquest.app.screens.quest.setup.external_integration.ExternalIntegrationQuestVM.Companion.ACTION_QUEST_CREATED
+import com.alhaq.amniquest.backed.repositories.LogoutMode
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.backed.triggerProfileSync
 import com.alhaq.amniquest.backed.triggerQuestSync
@@ -58,9 +58,8 @@ object FcmHandler {
                 showToast("Added $coins coins",context)
             }
             if(data.containsKey("logout")){
-                userRepository.signOut()
-                val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-                activityManager.clearApplicationUserData()
+                userRepository.signOut(LogoutMode.KEEP_LOCAL_DATA)
+                showToast("Signed out of cloud account. Local data kept.", context)
             }
             if(data.containsKey("deduct_coins")){
                 val coins = data["coins"]?.toInt() ?: 0

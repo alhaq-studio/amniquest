@@ -20,7 +20,9 @@ data class Template(
     val id: String,
     val setupLink:String? = null,
     val isFeatured: Boolean? = false,
-    val selectableVerification: Boolean = false
+    val selectableVerification: Boolean = false,
+    val twoMinVersion: String? = null,
+    val cueText: String? = null
 )
 
 @Serializable

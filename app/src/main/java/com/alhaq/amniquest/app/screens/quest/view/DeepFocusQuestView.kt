@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,16 +28,27 @@ import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -96,14 +108,14 @@ class DeepFocusQuestViewVM @Inject constructor(questRepository: QuestRepository,
     val focusDuration = MutableStateFlow(0L)
 
     var questKey = ""
-    val startTimeKey = KEY_START_TIME + questKey
-    val pausedElapsedKey = KEY_PAUSED_ELAPSED + questKey
+    val startTimeKey: String get() = KEY_START_TIME + questKey
+    val pausedElapsedKey: String get() = KEY_PAUSED_ELAPSED + questKey
     val prefs = application.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 
 
     fun setDeepFocus(){
         deepFocus = json.decodeFromString<DeepFocus>(commonQuestInfo.quest_json)
-        questKey =  commonQuestInfo.title.replace(" ", "_").lowercase()
+        questKey = commonQuestInfo.id
 
         isQuestRunning.value = questHelper.isQuestRunning(commonQuestInfo.id)
         if (isQuestRunning.value && !isQuestComplete.value) {
@@ -163,6 +175,19 @@ class DeepFocusQuestViewVM @Inject constructor(questRepository: QuestRepository,
         AppBlockerServiceInfo.deepFocus.isRunning = false
     }
 
+    fun cancelFocusSession() {
+        questHelper.setQuestRunning(commonQuestInfo.id, false)
+        isQuestRunning.value = false
+        isTimerActive.value = false
+        progress.value = 0f
+        prefs.edit {
+            remove(startTimeKey)
+                .remove(pausedElapsedKey)
+        }
+        sendRefreshRequest(application, INTENT_ACTION_STOP_DEEP_FOCUS)
+        AppBlockerServiceInfo.deepFocus.isRunning = false
+    }
+
     fun saveState(){
         if (isQuestRunning.value) {
             val prefs = application.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -195,9 +220,10 @@ fun DeepFocusQuestView(
     val coins by viewModel.coins.collectAsState()
     val activeBoosts by viewModel.activeBoosts.collectAsState()
 
-    val questKey = commonQuestInfo.title.replace(" ", "_").lowercase()
+    val questKey = commonQuestInfo.id
     val startTimeKey = KEY_START_TIME + questKey
     val pausedElapsedKey = KEY_PAUSED_ELAPSED + questKey
+    var showEndEarlyDialog by remember { mutableStateOf(false) }
 
     val duration by viewModel.focusDuration.collectAsState()
 
@@ -255,12 +281,63 @@ fun DeepFocusQuestView(
         }
     }
 
-    // Prevent back navigation when quest is running
-    BackHandler(isQuestRunning) {}
+    // Prompt before leaving while focus session is active
+    BackHandler(isQuestRunning) {
+        showEndEarlyDialog = true
+    }
+
+    if (showEndEarlyDialog) {
+        AlertDialog(
+            onDismissRequest = { showEndEarlyDialog = false },
+            title = { Text("End Focus Session?") },
+            text = { Text("Your current focus timer will reset if you end this session early.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showEndEarlyDialog = false
+                        viewModel.cancelFocusSession()
+                    }
+                ) {
+                    Text("End Session", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                Button(onClick = { showEndEarlyDialog = false }) {
+                    Text("Keep Focusing")
+                }
+            }
+        )
+    }
+
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = {
+                    IconButton(
+                        onClick = {
+                            if (isQuestRunning) {
+                                showEndEarlyDialog = true
+                            } else {
+                                backDispatcher?.onBackPressed()
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        },
         floatingActionButton = {
             Row(
                 horizontalArrangement = Arrangement.SpaceEvenly,

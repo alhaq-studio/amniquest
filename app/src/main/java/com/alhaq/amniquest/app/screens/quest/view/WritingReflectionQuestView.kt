@@ -2,6 +2,7 @@ package com.alhaq.amniquest.app.screens.quest.view
 
 import android.app.Application
 import android.content.Context
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,8 +19,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -56,6 +61,7 @@ import com.alhaq.amniquest.backed.repositories.StatsRepository
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.core.core.utils.VibrationHelper
 import com.alhaq.amniquest.core.core.utils.getCurrentDate
+import com.alhaq.amniquest.core.utils.managers.IslamicQuestDetector
 import com.alhaq.amniquest.core.utils.managers.QuestHelper
 import com.alhaq.amniquest.data.CommonQuestInfo
 import com.alhaq.amniquest.data.game.InventoryItem
@@ -78,9 +84,10 @@ class WritingReflectionQuestViewVM @Inject constructor(
         return reflectionPrefs.getString("${questId}_${getCurrentDate()}", "") ?: ""
     }
 
-    fun saveTodayReflection(questId: String, text: String) {
+    fun saveTodayReflection(questId: String, text: String, trim: Boolean = true) {
+        val value = if (trim) text.trim() else text
         reflectionPrefs.edit {
-            putString("${questId}_${getCurrentDate()}", text.trim())
+            putString("${questId}_${getCurrentDate()}", value)
         }
     }
 }
@@ -117,6 +124,7 @@ fun WritingReflectionQuestView(
     var isFocusRunning by remember { mutableStateOf(false) }
 
     val hideCompleteBtn = isQuestComplete || !isInTimeRange
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
 
     LaunchedEffect(Unit) {
         viewModel.setCommonQuest(commonQuestInfo)
@@ -128,6 +136,14 @@ fun WritingReflectionQuestView(
         topBar = {
             TopAppBar(
                 title = {},
+                navigationIcon = {
+                    IconButton(onClick = { backDispatcher?.onBackPressed() }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                },
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
@@ -181,8 +197,40 @@ fun WritingReflectionQuestView(
             Text(
                 text = commonQuestInfo.title,
                 style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                textDecoration = if (hideCompleteBtn) TextDecoration.LineThrough else TextDecoration.None
+                textDecoration = if (isQuestComplete) TextDecoration.LineThrough else TextDecoration.None
             )
+
+            val isIslamic = remember(commonQuestInfo.id, commonQuestInfo.title, commonQuestInfo.instructions) {
+                IslamicQuestDetector.isIslamicQuest(commonQuestInfo)
+            }
+            if (isQuestComplete) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (isIslamic) {
+                            "Completed today (Alhamdulillah). Small consistent deeds build lasting light."
+                        } else {
+                            "Completed today. Every small repetition strengthens your habit."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            } else {
+                Text(
+                    text = if (isIslamic) {
+                        "Niyyah: Renew your intention sincerely before you write."
+                    } else {
+                        "Intention: Take one focused breath and write honestly."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -246,8 +294,11 @@ fun WritingReflectionQuestView(
 
             OutlinedTextField(
                 value = reflectionText,
-                onValueChange = { reflectionText = it },
-                enabled = !isQuestComplete,
+                onValueChange = { updated ->
+                    reflectionText = updated
+                    viewModel.saveTodayReflection(commonQuestInfo.id, updated, trim = false)
+                },
+                enabled = true,
                 label = { Text("Your Local Reflection (Never Uploaded)") },
                 modifier = Modifier
                     .fillMaxWidth()

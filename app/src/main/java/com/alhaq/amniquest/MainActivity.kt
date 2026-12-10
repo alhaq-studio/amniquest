@@ -59,6 +59,8 @@ import com.alhaq.amniquest.app.screens.onboard.subscreens.ShowSocialsScreen
 import com.alhaq.amniquest.app.screens.onboard.subscreens.ShowTutorial
 import com.alhaq.amniquest.app.screens.pet.TheSystemDialog
 import com.alhaq.amniquest.app.screens.quest.ListAllQuests
+import com.alhaq.amniquest.app.screens.quest.stats.StatsHubScreen
+import com.alhaq.amniquest.app.screens.settings.DiagnosticLogsScreen
 import com.alhaq.amniquest.app.screens.quest.ViewQuest
 import com.alhaq.amniquest.app.screens.quest.setup.SetIntegration
 import com.alhaq.amniquest.app.screens.quest.stats.specific.BaseQuestStatsView
@@ -91,6 +93,7 @@ import com.alhaq.amniquest.data.json
 import com.alhaq.amniquest.data.quest.shield.AmniShieldQuestConfig
 import com.alhaq.amniquest.data.quest.shield.AmniShieldQuestType
 import com.alhaq.amniquest.data.xpToRewardForQuest
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import java.io.File
 import java.util.UUID
@@ -102,6 +105,8 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var userRepository: UserRepository
     @Inject lateinit var questRepository: QuestRepository
     @Inject lateinit var statRepository: StatsRepository
+
+    private val pendingQuestDeepLink = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -123,7 +128,9 @@ class MainActivity : FragmentActivity() {
         }
 
         handleNotificationIntent(intent)
-        val questId = intent.getStringExtra("quest_id")
+        intent?.getStringExtra("quest_id")?.takeIf { it.isNotBlank() }?.let {
+            pendingQuestDeepLink.value = it
+        }
         enableEdgeToEdge()
         val notificationScheduler = NotificationScheduler(applicationContext,questRepository)
         val modelSp = getSharedPreferences("models", Context.MODE_PRIVATE)
@@ -183,14 +190,14 @@ class MainActivity : FragmentActivity() {
                         launch {
                             unSyncedQuestItems.collect {
                                 notificationScheduler.reloadAllReminders()
-                                if (context.isOnline() && !userRepository.userInfo.isAnonymous) {
+                                if (context.isOnline() && !userRepository.userInfo.isAnonymous && userRepository.isCloudSyncEnabled()) {
                                     triggerQuestSync(applicationContext)
                                 }
                             }
                         }
                         launch {
                             unSyncedStatsItems.collect {
-                                if (context.isOnline() && !userRepository.userInfo.isAnonymous ) {
+                                if (context.isOnline() && !userRepository.userInfo.isAnonymous && userRepository.isCloudSyncEnabled()) {
                                     triggerStatsSync(applicationContext)
                                 }
                             }
@@ -226,9 +233,20 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                     }
+                    val pendingDeepLinkQuestId by pendingQuestDeepLink.collectAsState()
+                    LaunchedEffect(navController, pendingDeepLinkQuestId) {
+                        val targetQuestId = pendingDeepLinkQuestId
+                        if (!targetQuestId.isNullOrBlank()) {
+                            navController.navigate("${RootRoute.ViewQuest.route}$targetQuestId") {
+                                launchSingleTop = true
+                            }
+                            pendingQuestDeepLink.value = null
+                        }
+                    }
+
                     NavHost(
                         navController = navController,
-                        startDestination = if(questId!=null) "${RootRoute.ViewQuest.route}${questId}" else RootRoute.HomeScreen.route,
+                        startDestination = RootRoute.HomeScreen.route,
                         enterTransition = { fadeIn(animationSpec = tween(200)) },
                         exitTransition = { fadeOut(animationSpec = tween(200)) },
                         popEnterTransition = { fadeIn(animationSpec = tween(200)) },
@@ -339,6 +357,12 @@ class MainActivity : FragmentActivity() {
                         }
                         composable(RootRoute.ShowScreentimeStats.route) {
                             ScreentimeStatsScreen()
+                        }
+                        composable(RootRoute.StatsHub.route) {
+                            StatsHubScreen(navController)
+                        }
+                        composable(RootRoute.DiagnosticLogs.route) {
+                            DiagnosticLogsScreen(navController)
                         }
                     }
 
@@ -453,6 +477,9 @@ class MainActivity : FragmentActivity() {
             Log.e("MainActivity", "Failed to handle deeplink in onNewIntent: ${e.message}")
         }
         handleNotificationIntent(intent)
+        intent.getStringExtra("quest_id")?.takeIf { it.isNotBlank() }?.let {
+            pendingQuestDeepLink.value = it
+        }
     }
     private fun handleNotificationIntent(intent: Intent?) {
         intent?.extras?.let { extras ->

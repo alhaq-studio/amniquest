@@ -1,18 +1,21 @@
 package com.alhaq.amniquest.app.screens.settings
 
-import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alhaq.amniquest.app.screens.account.shareCrashLog
+import com.alhaq.amniquest.auth.GoogleAuthProvider
+import com.alhaq.amniquest.auth.GoogleSupabaseAuthHelper
 import com.alhaq.amniquest.backed.repositories.AppWidgetConfigDao
+import com.alhaq.amniquest.backed.repositories.LogoutMode
 import com.alhaq.amniquest.backed.repositories.QuestRepository
 import com.alhaq.amniquest.backed.repositories.StatsRepository
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.backed.triggerProfileSync
 import com.alhaq.amniquest.backed.triggerQuestSync
 import com.alhaq.amniquest.backed.triggerStatsSync
+import com.alhaq.amniquest.core.Supabase
 import com.alhaq.amniquest.core.utils.BackupManager
 import com.alhaq.amniquest.core.utils.RestoreResult
 import com.alhaq.amniquest.data.InventoryExecParams
@@ -32,7 +35,8 @@ class SettingsViewModel @Inject constructor(
     val userRepository: UserRepository,
     private val questRepository: QuestRepository,
     private val statsRepository: StatsRepository,
-    private val widgetConfigDao: AppWidgetConfigDao
+    private val widgetConfigDao: AppWidgetConfigDao,
+    val googleAuthProvider: GoogleAuthProvider
 ) : AndroidViewModel(application) {
 
     val userInfo: UserInfo get() = userRepository.userInfo
@@ -40,6 +44,26 @@ class SettingsViewModel @Inject constructor(
     val customizationInfo = userRepository.customizationInfoState
     val coins = userRepository.coinsState
     val inventory = userRepository.inventoryState
+    val isCloudSyncEnabled = userRepository.cloudSyncEnabledState
+    val linkedGoogleEmail = userRepository.linkedGoogleEmailState
+    val isGoogleAuthSupported: Boolean get() = googleAuthProvider.isSupported
+
+    fun linkWithGoogle(activityContext: Context, onComplete: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val result = GoogleSupabaseAuthHelper.linkWithGoogle(
+                activityContext = activityContext,
+                provider = googleAuthProvider,
+                userRepository = userRepository
+            )
+            withContext(Dispatchers.Main) {
+                onComplete(result)
+            }
+        }
+    }
+
+    fun setCloudSyncEnabled(enabled: Boolean): Boolean {
+        return userRepository.setCloudSyncEnabled(enabled)
+    }
 
     // Section 1: Profile & Account Controls
     fun getPrivacyModeEnabled(): Boolean {
@@ -128,7 +152,9 @@ class SettingsViewModel @Inject constructor(
     fun syncCloudData(onComplete: (Boolean) -> Unit) {
         viewModelScope.launch {
             try {
-                if (!userRepository.userInfo.isAnonymous) {
+                val sessionId = if (!userRepository.userInfo.isAnonymous) Supabase.awaitSession() else null
+                if (!userRepository.userInfo.isAnonymous && !sessionId.isNullOrBlank()) {
+                    userRepository.setCloudSyncEnabled(true)
                     triggerProfileSync(getApplication(), true)
                     triggerQuestSync(getApplication(), true)
                     triggerStatsSync(getApplication(), true)
@@ -145,7 +171,9 @@ class SettingsViewModel @Inject constructor(
     fun forceOverwriteFromCloud(onComplete: (Boolean) -> Unit) {
         viewModelScope.launch {
             try {
-                if (!userRepository.userInfo.isAnonymous) {
+                val sessionId = if (!userRepository.userInfo.isAnonymous) Supabase.awaitSession() else null
+                if (!userRepository.userInfo.isAnonymous && !sessionId.isNullOrBlank()) {
+                    userRepository.setCloudSyncEnabled(true)
                     triggerProfileSync(getApplication(), isFirstLoginSync = true, forceOverwriteLocal = true)
                     triggerQuestSync(getApplication(), isFirstSync = true, forceOverwriteLocal = true)
                     triggerStatsSync(getApplication(), isFirstSync = true, forceOverwriteLocal = true)
@@ -159,11 +187,10 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun logOut(onLoggedOut: () -> Unit) {
-        viewModelScope.launch {
-            userRepository.signOut()
-            val activityManager = getApplication<Application>().getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            activityManager.clearApplicationUserData()
+    fun logOut(mode: LogoutMode = LogoutMode.KEEP_LOCAL_DATA, onLoggedOut: () -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            userRepository.signOut(mode)
+            googleAuthProvider.signOutGoogle(getApplication())
             withContext(Dispatchers.Main) {
                 onLoggedOut()
             }

@@ -1,0 +1,26 @@
+{
+  "content": "I, #{userName}, pledge to complete Evening Muhasabah & Shukr on #{selected_days} starting today until #{auto_destruct} during #{time_range}.",
+  "requirements": "none",
+  "selectableVerification": true,
+  "basicQuest": {
+    "title": "Evening Muhasabah & Shukr",
+    "instructions": "After Isha prayer, sit quietly for 2 minutes. Write 1 blessing (Shukr) and 1 small tweak for tomorrow.",
+    "integration_id": "WRITING_REFLECTION",
+    "selected_days": ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+    "time_range": [20, 23],
+    "startMinuteOfDay": 1230,
+    "endMinuteOfDay": 1350,
+    "isHardLock": false,
+    "blockScope": "DISTRACTIONS_ONLY"
+  },
+  "questExtra": {
+    "WritingReflection": {
+      "prompt": "1) Name one blessing (Shukr) you noticed today. 2) Muhasabah: what is one small adjustment you will make tomorrow?",
+      "minWordCount": 15
+    },
+    "AiSnap": {
+      "taskDescription": "an open notebook with handwriting",
+      "features": []
+    }
+  }
+}

@@ -87,8 +87,19 @@ class TemplatesViewModel @Inject constructor(
     val focusDailyDeltaMinutes = MutableStateFlow(0)
     val focusTargetMinutes = MutableStateFlow(0)
 
+    private val categoryOrder = listOf(
+        "Faith & Reflection",
+        "Focus & Digital Detox",
+        "Mind & Learning",
+        "Body & Health",
+        "Daily Rhythm & Home"
+    )
+
     val categories: StateFlow<List<String>> = template.map { list ->
-        list.map { it.category }.distinct().sorted()
+        list.map { it.category }.distinct().sortedBy { cat ->
+            val idx = categoryOrder.indexOf(cat)
+            if (idx >= 0) idx else Int.MAX_VALUE
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val filteredActivities: StateFlow<List<Template>> = combine(
@@ -295,6 +306,34 @@ class TemplatesViewModel @Inject constructor(
             }
         } ?: run {
             _isLoading.value = false
+        }
+    }
+
+    fun addStarterPack(templateIds: List<String>, onAdded: () -> Unit) {
+        _isLoading.value = true
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                templateIds.forEach { tid ->
+                    runCatching {
+                        val raw = context.assets.open("templates/$tid.json").bufferedReader().use { it.readText() }
+                        val data = json.decodeFromString<TemplateContent>(raw)
+                        val base = data.basicQuest
+                        if (questRepository.getQuest(base.title) == null) {
+                            val quest = base.copy(
+                                id = UUID.randomUUID().toString(),
+                                quest_json = data.questExtra.getQuestJson(base.integration_id.toAdv()),
+                                synced = false,
+                                last_updated = System.currentTimeMillis()
+                            )
+                            questRepository.upsertQuest(quest)
+                        }
+                    }
+                }
+            }
+            withContext(Dispatchers.Main) {
+                _isLoading.value = false
+                onAdded()
+            }
         }
     }
 }

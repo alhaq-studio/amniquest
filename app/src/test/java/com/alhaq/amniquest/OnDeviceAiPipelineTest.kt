@@ -753,7 +753,7 @@ class OnDeviceAiPipelineTest {
         assertTrue(formatted.contains("Confidence Scores: N/A"))
         assertTrue(formatted.contains("Failure Reason: N/A"))
         assertTrue(formatted.contains("User Note: N/A"))
-        assertTrue(formatted.contains("Photo Attached: No"))
+        assertFalse(formatted.contains("Photo Attached:"))
 
         val encoded = Json.encodeToString(blankReport)
         val decoded = Json.decodeFromString<AiMismatchReport>(encoded)

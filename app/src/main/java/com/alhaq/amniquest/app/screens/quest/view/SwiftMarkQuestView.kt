@@ -1,28 +1,37 @@
 package com.alhaq.amniquest.app.screens.quest.view
 
 import android.app.Application
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -43,6 +52,7 @@ import com.alhaq.amniquest.backed.repositories.StatsRepository
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.core.core.utils.VibrationHelper
 import com.alhaq.amniquest.app.theme.LocalIs24HrClock
+import com.alhaq.amniquest.core.utils.managers.IslamicQuestDetector
 import com.alhaq.amniquest.core.utils.managers.QuestHelper
 import com.alhaq.amniquest.data.game.InventoryItem
 import com.alhaq.amniquest.data.xpToRewardForQuest
@@ -70,6 +80,7 @@ fun SwiftMarkQuestView(
     val scrollState = rememberScrollState()
     val hideStartQuestBtn = isQuestComplete || !isInTimeRange
     val coins by viewModel.coins.collectAsState()
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
 
     LaunchedEffect(Unit) {
         viewModel.setCommonQuest(commonQuestInfo)
@@ -80,6 +91,14 @@ fun SwiftMarkQuestView(
         topBar = {
             TopAppBar(
                 title = {},
+                navigationIcon = {
+                    IconButton(onClick = { backDispatcher?.onBackPressed() }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                },
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
@@ -128,8 +147,42 @@ fun SwiftMarkQuestView(
             Text(
                 text = commonQuestInfo.title,
                 style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                textDecoration = if(hideStartQuestBtn) TextDecoration.LineThrough else TextDecoration.None
+                textDecoration = if(isQuestComplete) TextDecoration.LineThrough else TextDecoration.None
             )
+            val isIslamic = remember(commonQuestInfo.id, commonQuestInfo.title, commonQuestInfo.instructions) {
+                IslamicQuestDetector.isIslamicQuest(commonQuestInfo)
+            }
+            if (isQuestComplete) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp)
+                ) {
+                    Text(
+                        text = if (isIslamic) {
+                            "Completed today (Alhamdulillah). Small consistent deeds build lasting light."
+                        } else {
+                            "Completed today. Every small repetition strengthens your habit."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            } else {
+                Text(
+                    text = if (isIslamic) {
+                        "Niyyah: Renew your intention sincerely before you begin."
+                    } else {
+                        "Intention: Take one focused breath and start with your smallest step."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = (if (!isQuestComplete) "Reward" else "Next Reward") + ": ${commonQuestInfo.reward} coins + ${

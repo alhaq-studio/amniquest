@@ -29,11 +29,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -82,6 +84,7 @@ import com.alhaq.amniquest.data.CommonQuestInfo
 import com.alhaq.amniquest.data.StatsInfo
 import com.alhaq.amniquest.core.core.utils.daysSince
 import com.alhaq.amniquest.app.theme.LocalIs24HrClock
+import com.alhaq.amniquest.core.utils.managers.IslamicQuestDetector
 import com.alhaq.amniquest.core.utils.managers.QuestHelper
 import com.alhaq.amniquest.core.core.utils.getStartOfWeek
 import com.alhaq.amniquest.core.core.utils.toJavaDayOfWeek
@@ -141,6 +144,21 @@ class BaseQuestStatsViewVM @Inject constructor(
     private val _weeklyAverageCompletions = MutableStateFlow(0.0)
     val weeklyAverageCompletions: StateFlow<Double> = _weeklyAverageCompletions.asStateFlow()
 
+    private val _dailyAverageCompletions = MutableStateFlow(0.0)
+    val dailyAverageCompletions: StateFlow<Double> = _dailyAverageCompletions.asStateFlow()
+
+    private val _totalSkippedQuests = MutableStateFlow(0)
+    val totalSkippedQuests: StateFlow<Int> = _totalSkippedQuests.asStateFlow()
+
+    private val _skipReasonCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val skipReasonCounts: StateFlow<Map<String, Int>> = _skipReasonCounts.asStateFlow()
+
+    private val _rolling30DayRate = MutableStateFlow(0f)
+    val rolling30DayRate: StateFlow<Float> = _rolling30DayRate.asStateFlow()
+
+    private val _isOneDayGrace = MutableStateFlow(false)
+    val isOneDayGrace: StateFlow<Boolean> = _isOneDayGrace.asStateFlow()
+
     // Dialog states
     private val _showCalendarDialog = MutableStateFlow(false)
     val showCalendarDialog: StateFlow<Boolean> = _showCalendarDialog.asStateFlow()
@@ -157,6 +175,7 @@ class BaseQuestStatsViewVM @Inject constructor(
     private val _isQuestDeleterInfoDialogVisible = MutableStateFlow(false)
     val isQuestDeleterInfoDialogVisible: StateFlow<Boolean> = _isQuestDeleterInfoDialogVisible.asStateFlow()
 
+    @OptIn(ExperimentalTime::class)
     fun loadQuestStats(questId: String) {
         viewModelScope.launch {
             try {
@@ -182,6 +201,10 @@ class BaseQuestStatsViewVM @Inject constructor(
                     (totalSuccessfulQuests.toFloat() / totalPerformableQuests) * 100 else 0f
                 val totalCoins = totalSuccessfulQuests * baseData.reward
                 val weeklyAverageCompletions = weeklyAverage(stats)
+                val skippedCount = stats.count { it.isSkipped }
+                val skipReasons = com.alhaq.amniquest.data.SkipReason.entries.associate { reason ->
+                    reason.label to stats.count { it.isSkipped && it.skipReason == reason.label }
+                }
 
                 _totalPerformableQuests.value = totalPerformableQuests
                 _totalSuccessfulQuests.value = totalSuccessfulQuests
@@ -192,6 +215,57 @@ class BaseQuestStatsViewVM @Inject constructor(
                 _successRate.value = successRate
                 _totalCoins.value = totalCoins
                 _weeklyAverageCompletions.value = weeklyAverageCompletions
+                _totalSkippedQuests.value = skippedCount
+                _skipReasonCounts.value = skipReasons
+
+                val todayDate = kotlin.time.Clock.System.now()
+                    .toLocalDateTime(TimeZone.currentSystemDefault()).date
+                val createdDate = runCatching { kotlinx.datetime.LocalDate.parse(baseData.created_on) }
+                    .getOrNull() ?: todayDate
+                val totalDays = ((todayDate.toEpochDays() - createdDate.toEpochDays()).toInt() + 1).coerceAtLeast(1)
+                _dailyAverageCompletions.value = totalSuccessfulQuests.toDouble() / totalDays
+                val completedSet = successfulDates.toSet()
+
+                var scheduled30 = 0
+                var completed30 = 0
+                for (offset in 0..29) {
+                    val d = todayDate.minus(offset, DateTimeUnit.DAY)
+                    if (d < createdDate) break
+                    val dow = DayOfWeek.valueOf(d.dayOfWeek.name)
+                    if (dow in allowedDays) {
+                        scheduled30++
+                        if (d in completedSet) completed30++
+                    }
+                }
+                _rolling30DayRate.value = if (scheduled30 > 0) (completed30.toFloat() / scheduled30) * 100f else 0f
+
+                // "Never Miss Twice": 1 missed scheduled day after a completion
+                var graceEligible = false
+                if (currentStreak == 0 && allowedDays.isNotEmpty() && completedSet.isNotEmpty()) {
+                    var cursor = todayDate
+                    val todayDow = DayOfWeek.valueOf(cursor.dayOfWeek.name)
+                    if (todayDow in allowedDays && cursor !in completedSet) {
+                        cursor = cursor.minus(1, DateTimeUnit.DAY)
+                    }
+                    // Find most recent scheduled day before today
+                    var missedCount = 0
+                    var steps = 0
+                    while (cursor >= createdDate && steps < 30) {
+                        val dow = DayOfWeek.valueOf(cursor.dayOfWeek.name)
+                        if (dow in allowedDays) {
+                            if (cursor in completedSet) {
+                                graceEligible = (missedCount == 1)
+                                break
+                            } else {
+                                missedCount++
+                                if (missedCount > 1) break
+                            }
+                        }
+                        cursor = cursor.minus(1, DateTimeUnit.DAY)
+                        steps++
+                    }
+                }
+                _isOneDayGrace.value = graceEligible
 
             } catch (e: Exception) {
                 // Handle error
@@ -243,9 +317,11 @@ class BaseQuestStatsViewVM @Inject constructor(
     fun deleteQuest(onSuccess: () -> Unit) {
         viewModelScope.launch {
             try {
-                val quest = questRepository.getQuest(_baseData.value.title)
+                val quest = questRepository.getQuestById(_baseData.value.id)
                 quest?.let {
                     it.is_destroyed = true
+                    it.synced = false
+                    it.last_updated = System.currentTimeMillis()
                     questRepository.upsertQuest(it)
                     onSuccess()
                 }
@@ -276,11 +352,25 @@ fun BaseQuestStatsView(
     val longestStreak by viewModel.longestStreak.collectAsState()
     val successRate by viewModel.successRate.collectAsState()
     val weeklyAverageCompletions by viewModel.weeklyAverageCompletions.collectAsState()
+    val dailyAverageCompletions by viewModel.dailyAverageCompletions.collectAsState()
+    val totalSkippedQuests by viewModel.totalSkippedQuests.collectAsState()
+    val skipReasonCounts by viewModel.skipReasonCounts.collectAsState()
+    val rolling30DayRate by viewModel.rolling30DayRate.collectAsState()
+    val isOneDayGrace by viewModel.isOneDayGrace.collectAsState()
     val totalCoins by viewModel.totalCoins.collectAsState()
     val showCalendarDialog by viewModel.showCalendarDialog.collectAsState()
     val currentYearMonth by viewModel.currentYearMonth.collectAsState()
-    val isQuestEditorInfoDialogVisible by viewModel.isQuestEditorInfoDialogVisible.collectAsState()
     val isQuestDeleterInfoDialogVisible by viewModel.isQuestDeleterInfoDialogVisible.collectAsState()
+    val context = LocalContext.current
+
+    val localReflections = remember(baseData.id) {
+        val prefs = context.getSharedPreferences("local_reflections", Context.MODE_PRIVATE)
+        val prefix = "${baseData.id}_"
+        prefs.all.entries
+            .filter { it.key.startsWith(prefix) && (it.value as? String)?.isNotBlank() == true }
+            .map { it.key.removePrefix(prefix) to (it.value as String) }
+            .sortedByDescending { it.first }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.loadQuestStats(id)
@@ -316,6 +406,73 @@ fun BaseQuestStatsView(
             // Header with quest name and quick stats
             QuestHeader(baseData, currentStreak)
 
+            // Forgiving Consistency, 66-Day Automaticity & Grace / Fresh Start Banner
+            val automaticityProgress = (totalSuccessfulQuests / 66f).coerceIn(0f, 1f)
+            val automaticityStage = when {
+                totalSuccessfulQuests >= 66 -> "Automatic"
+                totalSuccessfulQuests >= 21 -> "Building"
+                else -> "Initiation"
+            }
+            val showFreshStart = currentStreak == 0 && !isOneDayGrace && totalPerformableQuests >= 2 && totalSuccessfulQuests > 0
+            val isIslamic = remember(baseData.id, baseData.title, baseData.instructions) {
+                IslamicQuestDetector.isIslamicQuest(baseData)
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "30-Day Consistency: ${rolling30DayRate.toInt()}%",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "66-Day Automaticity ($automaticityStage): ${totalSuccessfulQuests.coerceAtMost(66)} / 66 days",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LinearProgressIndicator(
+                        progress = { automaticityProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                    )
+                    if (isOneDayGrace) {
+                        Text(
+                            text = "1-Day Grace: Missing one day does not erase your progress. Never miss twice — back on track today.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (showFreshStart) {
+                        Text(
+                            text = if (isIslamic) {
+                                "Tawbah & Fresh Start: Do not despair of Allah's mercy. A pause does not erase your effort — adjust your cue or start fresh today."
+                            } else {
+                                "Fresh Start: A pause does not erase your progress. Adjust your schedule or start with 2 minutes today."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (!baseData.is_destroyed) {
+                            OutlinedButton(
+                                onClick = { navController.navigate(baseData.integration_id.name + "/${baseData.id}") },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Adjust Cue / Schedule")
+                            }
+                        }
+                    }
+                }
+            }
+
             // Progress overview cards
             ProgressStatsSection(
                 successRate = successRate,
@@ -326,45 +483,119 @@ fun BaseQuestStatsView(
                 totalPerformable = totalPerformableQuests
             )
 
+            // Daily Average & Quest Skipper Breakdown
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val dailyFmt = String.format(java.util.Locale.getDefault(), "%.2f", dailyAverageCompletions)
+                    val weeklyFmt = String.format(java.util.Locale.getDefault(), "%.1f", weeklyAverageCompletions)
+                    Text(
+                        text = "Averages & Skipper Log",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Daily Avg: $dailyFmt/day · Weekly Avg: $weeklyFmt/wk · Skipped: $totalSkippedQuests",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (totalSkippedQuests > 0) {
+                        val reasonsSummary = skipReasonCounts.entries
+                            .joinToString(" · ") { "${it.key}: ${it.value}" }
+                        Text(
+                            text = "Skipper Reasons: $reasonsSummary",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
             // Calendar preview showing last month's completions
             CalendarSection(
                 questStats = successfulDates.toSet(),
                 onShowFullCalendar = { viewModel.showCalendarDialog() }
             )
 
-            // Quest Details
-            QuestDetailsCard(
-                baseData,
-                { viewModel.showQuestEditorDialog() },
-                { viewModel.showQuestDeleterDialog() }
-            )
-
-            if (isQuestEditorInfoDialogVisible) {
-                UseItemDialog(
-                    InventoryItem.QUEST_EDITOR,
-                    viewModel.doesUserHaveItem(InventoryItem.QUEST_EDITOR),
-                    {
-                        viewModel.hideQuestEditorDialog()
-                    }
+            // Local Reflection Journal History (when entries exist)
+            if (localReflections.isNotEmpty()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
                 ) {
-                    viewModel.deductFromInventory(InventoryItem.QUEST_EDITOR)
-                    navController.navigate(baseData.integration_id.name + "/${baseData.id}")
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Reflection Journal History (Local)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        localReflections.take(14).forEach { (dateStr, entryText) ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = dateStr,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = entryText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
+            // Quest Details (free Edit & Archive)
+            QuestDetailsCard(
+                baseData,
+                { navController.navigate(baseData.integration_id.name + "/${baseData.id}") },
+                { viewModel.showQuestDeleterDialog() }
+            )
+
             if (isQuestDeleterInfoDialogVisible) {
-                UseItemDialog(
-                    InventoryItem.QUEST_DELETER,
-                    viewModel.doesUserHaveItem(InventoryItem.QUEST_DELETER),
-                    {
-                        viewModel.hideQuestDeleterDialog()
+                AlertDialog(
+                    onDismissRequest = { viewModel.hideQuestDeleterDialog() },
+                    title = { Text("Archive Quest?") },
+                    text = { Text("This will archive \"${baseData.title}\" and stop future reminders. Your historical stats remain saved locally.") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                viewModel.hideQuestDeleterDialog()
+                                viewModel.deleteQuest {
+                                    navController.popBackStack()
+                                }
+                            }
+                        ) {
+                            Text("Archive", color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    dismissButton = {
+                        Button(onClick = { viewModel.hideQuestDeleterDialog() }) {
+                            Text("Cancel")
+                        }
                     }
-                ) {
-                    viewModel.deductFromInventory(InventoryItem.QUEST_DELETER)
-                    viewModel.deleteQuest {
-                        navController.popBackStack()
-                    }
-                }
+                )
             }
         }
 
@@ -1020,13 +1251,13 @@ private fun UseItemDialog(item: InventoryItem,doesUserOwnEditor:Boolean, onDismi
             ) {
                 Image(
                     painter = painterResource(item.icon),
-                    contentDescription = InventoryItem.QUEST_EDITOR.simpleName,
+                    contentDescription = item.simpleName,
                     modifier = Modifier.size(60.dp)
                 )
                 if (doesUserOwnEditor) {
                     Text("Do You Want to Spend 1 ${item.simpleName} to perform this action?")
                 } else {
-                    Text("You currently have no ${item.simpleName}. Please buy one from the shop to edit this quest")
+                    Text("You currently have no ${item.simpleName}. Please buy one from the shop to perform this action")
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1059,12 +1290,19 @@ fun calculateCurrentStreak(
     completed: Collection<StatsInfo>,
     questDays: Set<DayOfWeek>
 ): Int {
+    if (questDays.isEmpty() || completed.isEmpty()) return 0
     val completedDates: HashSet<kotlinx.datetime.LocalDate> = completed.map { it.date }.toHashSet()
+    val minCompletedDate = completedDates.min()
 
     var streak = 0
     var currentDate = kotlin.time.Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
 
-    while (true) {
+    val todayDay = DayOfWeek.valueOf(currentDate.dayOfWeek.name)
+    if (todayDay in questDays && !completedDates.contains(currentDate)) {
+        currentDate = currentDate.minus(1, DateTimeUnit.DAY)
+    }
+
+    while (currentDate >= minCompletedDate) {
         val javaDay = DayOfWeek.valueOf(currentDate.dayOfWeek.name)
         if (javaDay !in questDays) {
             currentDate = currentDate.minus(1, DateTimeUnit.DAY)
@@ -1088,7 +1326,7 @@ fun calculateLongestStreak(
     successStats: List<StatsInfo>,
     allowedDays: Set<DayOfWeek>
 ): Int {
-    if (successStats.isEmpty()) return 0
+    if (successStats.isEmpty() || allowedDays.isEmpty()) return 0
 
     val completedDates = successStats.map { it.date }.toSet()
 
@@ -1109,22 +1347,29 @@ fun calculateLongestStreak(
                 currentStreak = 0
             }
         }
-        while (currentDate <= endDate) {
-            currentDate = currentDate.plus(1, DateTimeUnit.DAY)
-        }
+        currentDate = currentDate.plus(1, DateTimeUnit.DAY)
     }
 
     return longestStreak
 }
 
+@OptIn(ExperimentalTime::class)
 fun weeklyAverage(stats: List<StatsInfo>): Double {
     if (stats.isEmpty()) return 0.0
 
-    // Group by the start of the ISO week
-    val groupedByWeek = stats.groupBy { it.date.getStartOfWeek() }
+    val firstWeek = stats.minOf { it.date }.getStartOfWeek()
+    val latestStatWeek = stats.maxOf { it.date }.getStartOfWeek()
+    val todayWeek = kotlin.time.Clock.System.now()
+        .toLocalDateTime(TimeZone.currentSystemDefault()).date
+        .getStartOfWeek()
+    val endWeek = maxOf(latestStatWeek, todayWeek)
 
-    val totalWeeks = groupedByWeek.size
-    val totalCompletions = stats.size
+    var totalWeeks = 1
+    var cursor = firstWeek
+    while (cursor < endWeek) {
+        cursor = cursor.plus(7, DateTimeUnit.DAY)
+        totalWeeks++
+    }
 
-    return totalCompletions.toDouble() / totalWeeks
+    return stats.size.toDouble() / totalWeeks
 }

@@ -1,8 +1,12 @@
 package com.alhaq.amniquest.app.screens.account.login
 
+import android.content.Context
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.alhaq.amniquest.auth.AppAccountTaggingHelper
+import com.alhaq.amniquest.auth.GoogleAuthProvider
+import com.alhaq.amniquest.auth.GoogleSupabaseAuthHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.auth
@@ -11,15 +15,22 @@ import io.github.jan.supabase.auth.providers.builtin.Email
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.alhaq.amniquest.app.screens.account.ForgotPasswordStep
+import com.alhaq.amniquest.app.screens.account.formatAuthErrorMessage
+import com.alhaq.amniquest.app.screens.account.isEmailNotConfirmedError
 import com.alhaq.amniquest.core.Supabase
+import com.alhaq.amniquest.core.core.utils.AppDiagnosticLogger
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import javax.inject.Inject
 
 @HiltViewModel
 class LoginViewModel @Inject constructor(
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    private val googleAuthProvider: GoogleAuthProvider
 ) : ViewModel() {
+
+    val isGoogleAuthSupported: Boolean get() = googleAuthProvider.isSupported
 
     val email = MutableStateFlow("")
     val password = MutableStateFlow("")
@@ -34,6 +45,9 @@ class LoginViewModel @Inject constructor(
     val signUpStep = MutableStateFlow(SignUpStep.FORM)
     val forgetPasswordStep = MutableStateFlow(ForgotPasswordStep.FORM)
     val authStep =  mutableStateOf(AuthStep.SIGNUP)
+    val otpCode = MutableStateFlow("")
+    val newPassword = MutableStateFlow("")
+    val confirmNewPassword = MutableStateFlow("")
 
     fun onEmailChanged(value: String) {
         email.value = value
@@ -50,6 +64,21 @@ class LoginViewModel @Inject constructor(
         errorMessage.value = null
     }
 
+    fun onOtpCodeChanged(value: String) {
+        otpCode.value = value.filter { it.isDigit() }.take(6)
+        errorMessage.value = null
+    }
+
+    fun onNewPasswordChanged(value: String) {
+        newPassword.value = value
+        errorMessage.value = null
+    }
+
+    fun onConfirmNewPasswordChanged(value: String) {
+        confirmNewPassword.value = value
+        errorMessage.value = null
+    }
+
     fun togglePasswordVisibility() {
         isPasswordVisible.value = !isPasswordVisible.value
     }
@@ -59,7 +88,7 @@ class LoginViewModel @Inject constructor(
     }
 
     fun signIn(onSuccess: () -> Unit) {
-        val e = email.value
+        val e = email.value.trim()
         val p = password.value
 
         if (e.isBlank() || p.isBlank()) {
@@ -85,12 +114,24 @@ class LoginViewModel @Inject constructor(
                 if (userId.isNotBlank()) {
                     userRepository.onAuthenticationSuccess(userId, e)
                 }
-                authStep.value = AuthStep.COMPLETE
-                onSuccess()
-            } catch (e: AuthRestException) {
-                errorMessage.value = e.errorDescription + "\n error code: ${e.errorCode}" + "\n ${e.error}"
-            } catch (e: Exception) {
-                errorMessage.value = e.message ?: "Sign-in failed"
+                withContext(Dispatchers.Main) {
+                    authStep.value = AuthStep.COMPLETE
+                    onSuccess()
+                }
+            } catch (ex: AuthRestException) {
+                AppDiagnosticLogger.logError("LoginViewModel", "Sign-in failed: ${ex.error}", ex)
+                withContext(Dispatchers.Main) {
+                    errorMessage.value = formatAuthErrorMessage(ex)
+                    if (isEmailNotConfirmedError(ex)) {
+                        signUpStep.value = SignUpStep.VERIFICATION
+                        authStep.value = AuthStep.SIGNUP
+                    }
+                }
+            } catch (ex: Exception) {
+                AppDiagnosticLogger.logError("LoginViewModel", "Sign-in exception", ex)
+                withContext(Dispatchers.Main) {
+                    errorMessage.value = formatAuthErrorMessage(ex)
+                }
             } finally {
                 isLoading.value = false
             }
@@ -98,7 +139,7 @@ class LoginViewModel @Inject constructor(
     }
 
     fun signUp(onVerificationSent: () -> Unit = {}) {
-        val e = email.value
+        val e = email.value.trim()
         val p = password.value
         val c = confirmPassword.value
 
@@ -124,19 +165,30 @@ class LoginViewModel @Inject constructor(
                         Supabase.supabase.auth.signUpWith(Email) {
                             this.email = e
                             this.password = p
+                            this.data = AppAccountTaggingHelper.buildSignUpMetadata()
                         }
                         val user = Supabase.supabase.auth.currentUserOrNull()
                         if (user != null) {
                             userRepository.onAuthenticationSuccess(user.id, e)
-                            authStep.value = AuthStep.COMPLETE
+                            withContext(Dispatchers.Main) {
+                                authStep.value = AuthStep.COMPLETE
+                            }
                         } else {
                             signUpStep.value = SignUpStep.VERIFICATION
                         }
-                        onVerificationSent()
-                    } catch (e: AuthRestException) {
-                        errorMessage.value = e.message ?: "Sign-up failed"
-                    } catch (e: Exception) {
-                        errorMessage.value = e.message ?: "Sign-up failed"
+                        withContext(Dispatchers.Main) {
+                            onVerificationSent()
+                        }
+                    } catch (ex: AuthRestException) {
+                        AppDiagnosticLogger.logError("LoginViewModel", "Sign-up failed: ${ex.error}", ex)
+                        withContext(Dispatchers.Main) {
+                            errorMessage.value = formatAuthErrorMessage(ex)
+                        }
+                    } catch (ex: Exception) {
+                        AppDiagnosticLogger.logError("LoginViewModel", "Sign-up exception", ex)
+                        withContext(Dispatchers.Main) {
+                            errorMessage.value = formatAuthErrorMessage(ex)
+                        }
                     } finally {
                         isLoading.value = false
                     }
@@ -145,17 +197,55 @@ class LoginViewModel @Inject constructor(
         }
     }
 
+    fun verifySignUpOtp(onSuccess: () -> Unit = {}) {
+        val e = email.value.trim()
+        val code = otpCode.value.trim()
+        if (code.length != 6) {
+            errorMessage.value = "Please enter the 6-digit verification code"
+            return
+        }
+        isLoading.value = true
+        errorMessage.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                Supabase.supabase.auth.verifyEmailOtp(
+                    type = OtpType.Email.SIGNUP,
+                    email = e,
+                    token = code
+                )
+                val userId = Supabase.supabase.auth.currentUserOrNull()?.id ?: ""
+                if (userId.isNotBlank()) {
+                    userRepository.onAuthenticationSuccess(userId, e)
+                }
+                withContext(Dispatchers.Main) {
+                    authStep.value = AuthStep.COMPLETE
+                    onSuccess()
+                }
+            } catch (ex: Exception) {
+                AppDiagnosticLogger.logError("LoginViewModel", "OTP verification failed", ex)
+                withContext(Dispatchers.Main) {
+                    errorMessage.value = formatAuthErrorMessage(ex)
+                }
+            } finally {
+                isLoading.value = false
+            }
+        }
+    }
+
     fun resendVerificationEmail() {
-        val e = email.value
-        viewModelScope.launch {
+        val e = email.value.trim()
+        viewModelScope.launch(Dispatchers.IO) {
             try {
                 isLoading.value = true
                 Supabase.supabase.auth.resendEmail(
                     email = e,
                     type = OtpType.Email.SIGNUP
                 )
-            } catch (e: Exception) {
-                errorMessage.value = "Failed to resend email: ${e.message}"
+            } catch (ex: Exception) {
+                AppDiagnosticLogger.logError("LoginViewModel", "Resend verification failed", ex)
+                withContext(Dispatchers.Main) {
+                    errorMessage.value = "Failed to resend email: ${formatAuthErrorMessage(ex)}"
+                }
             } finally {
                 isLoading.value = false
             }
@@ -163,8 +253,8 @@ class LoginViewModel @Inject constructor(
     }
 
     fun forgetPassword(){
-
-        if (email.value.isBlank()) {
+        val e = email.value.trim()
+        if (e.isBlank()) {
             errorMessage.value = "Please enter your email"
         } else if (!isEmailValid()) {
             errorMessage.value = "Please enter a valid email"
@@ -172,12 +262,73 @@ class LoginViewModel @Inject constructor(
             errorMessage.value = null
             isLoading.value = true
 
-            viewModelScope.launch {
-                Supabase.supabase.auth.resetPasswordForEmail(email.value)
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    Supabase.supabase.auth.resetPasswordForEmail(e)
+                    otpCode.value = ""
+                    forgetPasswordStep.value = ForgotPasswordStep.VERIFICATION
+                } catch (ex: Exception) {
+                    AppDiagnosticLogger.logError("LoginViewModel", "Password reset failed", ex)
+                    withContext(Dispatchers.Main) {
+                        errorMessage.value = formatAuthErrorMessage(ex)
+                    }
+                } finally {
+                    isLoading.value = false
+                }
             }
+        }
+    }
 
-            forgetPasswordStep.value = ForgotPasswordStep.VERIFICATION
-            isLoading.value = false
+    fun verifyRecoveryOtpAndResetPassword(onSuccess: () -> Unit = {}) {
+        val e = email.value.trim()
+        val code = otpCode.value.trim()
+        val np = newPassword.value
+        val cp = confirmNewPassword.value
+
+        when {
+            code.length != 6 -> {
+                errorMessage.value = "Please enter the 6-digit recovery code"
+                return
+            }
+            np.length < 8 -> {
+                errorMessage.value = "New password must be at least 8 characters"
+                return
+            }
+            np != cp -> {
+                errorMessage.value = "Passwords don't match"
+                return
+            }
+        }
+
+        isLoading.value = true
+        errorMessage.value = null
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                Supabase.supabase.auth.verifyEmailOtp(
+                    type = OtpType.Email.RECOVERY,
+                    email = e,
+                    token = code
+                )
+                Supabase.supabase.auth.updateUser {
+                    password = np
+                }
+                withContext(Dispatchers.Main) {
+                    otpCode.value = ""
+                    newPassword.value = ""
+                    confirmNewPassword.value = ""
+                    forgetPasswordStep.value = ForgotPasswordStep.FORM
+                    authStep.value = AuthStep.LOGIN
+                    onSuccess()
+                }
+            } catch (ex: Exception) {
+                AppDiagnosticLogger.logError("LoginViewModel", "Recovery OTP reset failed", ex)
+                withContext(Dispatchers.Main) {
+                    errorMessage.value = formatAuthErrorMessage(ex)
+                }
+            } finally {
+                isLoading.value = false
+            }
         }
     }
 
@@ -186,7 +337,8 @@ class LoginViewModel @Inject constructor(
     }
 
     fun isEmailValid(): Boolean {
-        return email.value.contains("@") && email.value.contains(".")
+        val trimmed = email.value.trim()
+        return trimmed.contains("@") && trimmed.contains(".")
     }
 
     fun signInAnonymously() {
@@ -197,6 +349,29 @@ class LoginViewModel @Inject constructor(
     fun onAuthSessionEstablished(userId: String, email: String) {
         viewModelScope.launch(Dispatchers.IO) {
             userRepository.onAuthenticationSuccess(userId, email)
+        }
+    }
+
+    fun signInWithGoogle(activityContext: Context, onSuccess: () -> Unit = {}) {
+        isLoading.value = true
+        errorMessage.value = null
+        viewModelScope.launch {
+            val result = GoogleSupabaseAuthHelper.signInWithGoogle(
+                activityContext = activityContext,
+                provider = googleAuthProvider,
+                userRepository = userRepository
+            )
+            withContext(Dispatchers.Main) {
+                isLoading.value = false
+                result.onSuccess {
+                    authStep.value = AuthStep.COMPLETE
+                    onSuccess()
+                }.onFailure { err ->
+                    if (err !is GoogleSupabaseAuthHelper.CancellationError) {
+                        errorMessage.value = err.message ?: "Google Sign-In failed"
+                    }
+                }
+            }
         }
     }
 

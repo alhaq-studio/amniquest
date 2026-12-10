@@ -84,7 +84,7 @@ fun CommonSetBaseQuest(
     )
 
     if (questInfoState.selectedDays.contains(getCurrentDay()) && createdOnDate != getCurrentDate()) {
-        Text("Fake a quest if you want. It'll sit in your history, reminding you you're a fraud. Real ones can ignore this, you've got nothing to hide.")
+        Text("Your quests stay private on this device. Choose an honest commitment that serves your goals.")
     }
     SelectDaysOfWeek(questInfoState)
 

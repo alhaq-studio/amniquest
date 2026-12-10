@@ -28,7 +28,7 @@ data class AiMismatchReport(
     val confidence_scores: String,
     val failure_reason: String,
     val user_note: String,
-    val photo_attached: Boolean,
+    val photo_attached: Boolean = false,
     val photo_storage_path: String? = null,
     val device_model: String,
     val android_api_level: Int,
@@ -92,7 +92,6 @@ internal fun formatAiMismatchShareText(report: AiMismatchReport): String {
         appendLine("Confidence Scores: $confidenceText")
         appendLine("Failure Reason: ${report.failure_reason.ifBlank { "N/A" }}")
         appendLine("User Note: $noteText")
-        appendLine("Photo Attached: ${if (report.photo_attached) "Yes" else "No"}")
         appendLine("Device: ${report.device_model} (Android API ${report.android_api_level})")
         append("App Version: ${report.app_version}")
     }

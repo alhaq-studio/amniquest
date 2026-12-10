@@ -19,7 +19,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import kotlin.math.abs
-import com.alhaq.amniquest.app.screens.launcher.dialogs.HomeStudioDialog
 import com.alhaq.amniquest.app.theme.backgrounds.HomeBackgroundRenderer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,7 +31,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
@@ -44,12 +45,17 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -73,7 +79,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -94,9 +105,11 @@ import com.alhaq.amniquest.app.screens.launcher.dialogs.LauncherDialog
 import com.alhaq.amniquest.app.screens.quest.setup.deep_focus.SelectAppsDialog
 import com.alhaq.amniquest.app.theme.LocalCustomTheme
 import com.alhaq.amniquest.app.theme.smoothRed
+import com.alhaq.amniquest.core.core.utils.VibrationHelper
 import com.alhaq.amniquest.core.services.LockScreenService
 import com.alhaq.amniquest.core.services.performLockScreenAction
 import com.alhaq.amniquest.core.utils.managers.QuestHelper
+import com.alhaq.amniquest.data.BaseIntegrationId
 import com.alhaq.amniquest.core.core.utils.managers.isAccessibilityServiceEnabled
 import com.alhaq.amniquest.core.core.utils.managers.isSetToDefaultLauncher
 import com.alhaq.amniquest.core.core.utils.managers.openAccessibilityServiceScreen
@@ -124,11 +137,17 @@ fun HomeScreen(
     val questList by viewModel.questList.collectAsState()
 
     val completedQuests by viewModel.completedQuests.collectAsState()
+    val remainingTodayCount by viewModel.remainingTodayCount.collectAsState()
     val shortcuts = viewModel.shortcuts
     val tempShortcuts = viewModel.tempShortcuts
     val coins by viewModel.coins.collectAsState()
     val streak by viewModel.currentStreak.collectAsState()
     var isAppSelectorVisible by remember { mutableStateOf(false) }
+    val openShortcutPicker = {
+        tempShortcuts.clear()
+        tempShortcuts.addAll(shortcuts)
+        isAppSelectorVisible = true
+    }
 
     val isPrivacyModeEnabled = customizationInfo.habitPrivacyMode
     var isPrivateQuestsUnlocked by remember { mutableStateOf(false) }
@@ -177,33 +196,32 @@ fun HomeScreen(
     val sidePanelItems = listOf<SidePanelItem>(
         SidePanelItem(
             R.drawable.ic_profile,
-            { navController?.navigate(RootRoute.UserInfo.route) },
+            { navController?.navigate(RootRoute.UserInfo.route) { launchSingleTop = true } },
             "Profile"
         ),
         SidePanelItem(
             R.drawable.ic_customize,
-            { navController?.navigate(RootRoute.Customize.route) },
+            { navController?.navigate(RootRoute.Customize.route) { launchSingleTop = true } },
             "Customize"
         ),
         SidePanelItem(
             R.drawable.ic_store,
-            { navController?.navigate(RootRoute.Store.route) },
+            { navController?.navigate(RootRoute.Store.route) { launchSingleTop = true } },
             "Store"
         ),
         SidePanelItem(
             com.alhaq.amniquest.data.R.drawable.ic_analytics,
-            { navController?.navigate(RootRoute.ListAllQuest.route) },
+            { navController?.navigate(RootRoute.ListAllQuest.route) { launchSingleTop = true } },
             "Quest Analytics"
         ),
         SidePanelItem(
             com.alhaq.amniquest.data.R.drawable.ic_quest_add,
-            { navController?.navigate(RootRoute.SelectTemplates.route) },
+            { navController?.navigate(RootRoute.SelectTemplates.route) { launchSingleTop = true } },
             "Add Quest"
         )
     )
 
     var isAllQuestsDialogVisible by remember { mutableStateOf(false) }
-    var isHomeStudioVisible by remember { mutableStateOf(false) }
 
     val infiniteTransition = rememberInfiniteTransition(label = "floating")
     val swipeIconAnimation by infiniteTransition.animateFloat(
@@ -248,10 +266,9 @@ fun HomeScreen(
     }
 
 
-    BackHandler(isAppSelectorVisible || isAllQuestsDialogVisible || isHomeStudioVisible) {
+    BackHandler(isAppSelectorVisible || isAllQuestsDialogVisible) {
         if (isAppSelectorVisible) isAppSelectorVisible = false
         if (isAllQuestsDialogVisible) isAllQuestsDialogVisible = false
-        if (isHomeStudioVisible) isHomeStudioVisible = false
     }
 
     if (showDonationDialog) {
@@ -281,27 +298,92 @@ fun HomeScreen(
                 startDestination = LauncherDialogRoutes.ShowAllQuest.route
             )
         }
-        if (isHomeStudioVisible) {
-            HomeStudioDialog(
-                customizationInfo = customizationInfo,
-                onDismiss = { isHomeStudioVisible = false },
-                onSave = { updated ->
-                    viewModel.updateCustomizationInfo(updated)
-                },
-                onOpenStore = {
-                    navController?.navigate(RootRoute.Store.route)
-                },
-                onOpenCustomize = {
-                    navController?.navigate(RootRoute.Customize.route)
+
+
+        val openAppList = {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+            navController?.navigate(RootRoute.AppList.route) {
+                launchSingleTop = true
+            }
+        }
+        val openNotificationPanel = {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+            try {
+                context.getSystemService("statusbar")?.let { service ->
+                    val statusbarManager = Class.forName("android.app.StatusBarManager")
+                    val expand: Method = statusbarManager.getMethod("expandNotificationsPanel")
+                    expand.invoke(service)
                 }
-            )
+            } catch (e: Exception) {
+                Log.e("HomeScreen", "Error opening notification panel.", e)
+            }
+        }
+        val openWidgetScreen = {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+            navController?.navigate(RootRoute.WidgetScreen.route) {
+                launchSingleTop = true
+            }
+        }
+        val openStatsHub = {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+            navController?.navigate(RootRoute.StatsHub.route) {
+                launchSingleTop = true
+            }
         }
 
+        val homeNestedScrollConnection = remember(navController) {
+            object : NestedScrollConnection {
+                var accumY = 0f
+                var accumX = 0f
+                var triggered = false
+
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource
+                ): Offset {
+                    if (source != NestedScrollSource.UserInput) return Offset.Zero
+                    if (consumed.y != 0f) {
+                        accumY = 0f
+                    } else {
+                        accumY += available.y
+                    }
+                    accumX += available.x
+
+                    if (!triggered) {
+                        if (abs(accumY) > abs(accumX)) {
+                            if (accumY < -28f) {
+                                triggered = true
+                                openAppList()
+                            } else if (accumY > 40f) {
+                                triggered = true
+                                openNotificationPanel()
+                            }
+                        } else if (accumX < -28f) {
+                            triggered = true
+                            openWidgetScreen()
+                        } else if (accumX > 28f) {
+                            triggered = true
+                            openStatsHub()
+                        }
+                    }
+                    return Offset.Zero
+                }
+
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                    accumY = 0f
+                    accumX = 0f
+                    triggered = false
+                    return Velocity.Zero
+                }
+            }
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .nestedScroll(homeNestedScrollConnection)
                 .pointerInput(Unit) {
                     var totalDragX = 0f
                     var totalDragY = 0f
@@ -336,38 +418,24 @@ fun HomeScreen(
                                         // Swipe UP -> App List
                                         gestureHandled = true
                                         change.consume()
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        navController?.navigate(RootRoute.AppList.route) {
-                                            launchSingleTop = true
-                                        }
+                                        openAppList()
                                     } else if (totalDragY > 40f) {
                                         // Swipe DOWN -> Notification Panel
                                         gestureHandled = true
                                         change.consume()
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        try {
-                                            context.getSystemService("statusbar")?.let { service ->
-                                                val statusbarManager = Class.forName("android.app.StatusBarManager")
-                                                val expand: Method = statusbarManager.getMethod("expandNotificationsPanel")
-                                                expand.invoke(service)
-                                            }
-                                        } catch (e: Exception) {
-                                            Log.e(
-                                                "HomeScreen",
-                                                "Error opening notification panel.",
-                                                e
-                                            )
-                                        }
+                                        openNotificationPanel()
                                     }
                                 } else if (absX > absY && absX > 28f) {
                                     if (totalDragX < -28f) {
                                         // Swipe LEFT -> Widget Screen
                                         gestureHandled = true
                                         change.consume()
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        navController?.navigate(RootRoute.WidgetScreen.route) {
-                                            launchSingleTop = true
-                                        }
+                                        openWidgetScreen()
+                                    } else if (totalDragX > 28f) {
+                                        // Swipe RIGHT (Left Nav) -> Stats Hub
+                                        gestureHandled = true
+                                        change.consume()
+                                        openStatsHub()
                                     }
                                 }
                             }
@@ -397,7 +465,9 @@ fun HomeScreen(
                             }
                         },
                         onLongPress = {
-                            isHomeStudioVisible = true
+                            navController?.navigate(RootRoute.Customize.route) {
+                                launchSingleTop = true
+                            }
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
                     )
@@ -412,305 +482,140 @@ fun HomeScreen(
                 customWallpaperPath = customizationInfo.customWallpaperPath
             )
             LocalCustomTheme.current.ThemeObjects(innerPadding)
-            Box(modifier = Modifier.fillMaxSize()) {
-                Column(Modifier.padding(WindowInsets.statusBarsIgnoringVisibility.asPaddingValues())) {
-                    TopBarActions(
-                        coins = coins,
-                        streak = streak,
-                        isCoinsVisible = true,
-                        isStreakVisible = true,
-                        onCoinsClick = { navController?.navigate(RootRoute.Store.route) },
-                        onStreakClick = { navController?.navigate(RootRoute.ListAllQuest.route) }
-                    )
 
-                    Column(
-                        Modifier.padding(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.graphicsLayer {
-                                scaleX = customizationInfo.widgetScale
-                                scaleY = customizationInfo.widgetScale
-                                translationX = customizationInfo.widgetOffsetX
-                                translationY = customizationInfo.widgetOffsetY
-                                alpha = customizationInfo.widgetAlpha
-                            }
-                        ) {
-                            viewModel.getHomeWidget()?.invoke(
-                                Modifier.size(
-                                    200.dp
-                                )
-                            )
-                        }
-                        Spacer(Modifier.size(12.dp))
+            val displayQuests = remember(questList, completedQuests, isPrivacyModeEnabled, isPrivateQuestsUnlocked) {
+                questList.map { baseQuest ->
+                    val isFailed = QuestHelper.isTimeOver(baseQuest)
+                    val isCompleted = completedQuests.contains(baseQuest.id)
+                    val isHidden = isPrivacyModeEnabled && !isPrivateQuestsUnlocked
+                    val canQuickComplete = !isHidden &&
+                        !isCompleted &&
+                        baseQuest.integration_id == BaseIntegrationId.SWIFT_MARK &&
+                        QuestHelper.isInTimeRange(baseQuest)
 
-                        val clockFontWeight = when (customizationInfo.clockStyle) {
-                            "Light" -> FontWeight.Light
-                            "Regular" -> FontWeight.Normal
-                            "Bold" -> FontWeight.Bold
-                            "Black" -> FontWeight.Black
-                            else -> FontWeight.Black
-                        }
-
-                        Text(
-                            time,
-                            fontSize = customizationInfo.clockSizeSp.sp,
-                            fontWeight = clockFontWeight,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.combinedClickable(
-                                onClick = {
-                                    try {
-                                        val intent = android.content.Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).apply {
-                                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        context.startActivity(intent)
-                                    } catch (e: Exception) {
-                                        try {
-                                            val intent = android.content.Intent(android.provider.AlarmClock.ACTION_SET_ALARM).apply {
-                                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            }
-                                            context.startActivity(intent)
-                                        } catch (e2: Exception) {
-                                            isHomeStudioVisible = true
-                                        }
+                    HomeQuestDisplayItem(
+                        id = baseQuest.id,
+                        title = baseQuest.title,
+                        isCompleted = isCompleted,
+                        isFailed = isFailed,
+                        isHidden = isHidden,
+                        canQuickComplete = canQuickComplete,
+                        onClick = {
+                            if (isHidden) {
+                                triggerBiometricUnlock {
+                                    isPrivateQuestsUnlocked = true
+                                    navController?.navigate(RootRoute.ViewQuest.route + baseQuest.id) {
+                                        launchSingleTop = true
                                     }
+                                }
+                            } else {
+                                navController?.navigate(RootRoute.ViewQuest.route + baseQuest.id) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        },
+                        onQuickComplete = {
+                            VibrationHelper.vibrate(50)
+                            viewModel.quickCompleteSwiftMark(baseQuest)
+                        }
+                    )
+                }
+            }
+
+            val displayShortcuts = remember(shortcuts.toList(), context) {
+                buildList {
+                    add(
+                        HomeShortcutDisplayItem(
+                            label = "Stats",
+                            onClick = {
+                                navController?.navigate(RootRoute.StatsHub.route) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onLongClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                openShortcutPicker()
+                            }
+                        )
+                    )
+                    shortcuts.forEach { pkg ->
+                        val name = try {
+                            val appInfo = context.packageManager.getApplicationInfo(pkg, 0)
+                            appInfo.loadLabel(context.packageManager).toString()
+                        } catch (_: Exception) {
+                            pkg
+                        }
+                        add(
+                            HomeShortcutDisplayItem(
+                                label = name,
+                                onClick = {
+                                    val intent = context.packageManager.getLaunchIntentForPackage(pkg)
+                                    intent?.let { context.startActivity(it) }
                                 },
                                 onLongClick = {
-                                    isHomeStudioVisible = true
                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    openShortcutPicker()
                                 }
                             )
                         )
-                        Text(
-                            "Today's Quests",
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.Black
-                        )
-                        Spacer(Modifier.height(12.dp))
-
-                        if (questList.isEmpty()) {
-                            TextButton(onClick = {
-                                navController?.navigate(RootRoute.SelectTemplates.route)
-                            }) {
-                                Row {
-                                    Icon(
-                                        imageVector = Icons.Default.Add,
-                                        contentDescription = "Add Quests"
-                                    )
-                                    Spacer(Modifier.size(4.dp))
-                                    Text(
-                                        text = "Add Quests",
-                                        fontWeight = FontWeight.ExtraLight,
-                                        fontSize = 23.sp
-                                    )
-                                }
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier.padding(vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            questList.forEach { baseQuest ->
-                                val isFailed = QuestHelper.isTimeOver(baseQuest)
-                                val isCompleted = completedQuests.contains(baseQuest.id)
-                                val isHidden = isPrivacyModeEnabled && !isPrivateQuestsUnlocked
-                                Text(
-                                    text = if (isHidden) "Hidden Quest" else baseQuest.title,
-                                    fontWeight = FontWeight.ExtraLight,
-                                    fontSize = 23.sp,
-                                    color = if (isFailed && !isCompleted) smoothRed else MaterialTheme.colorScheme.onSurface,
-                                    textDecoration = if (isCompleted && !isHidden) TextDecoration.LineThrough else TextDecoration.None,
-                                    modifier = Modifier.clickable(
-                                        onClick = {
-                                            if (isHidden) {
-                                                triggerBiometricUnlock {
-                                                    isPrivateQuestsUnlocked = true
-                                                    navController?.navigate(RootRoute.ViewQuest.route + baseQuest.id)
-                                                }
-                                            } else {
-                                                navController?.navigate(RootRoute.ViewQuest.route + baseQuest.id)
-                                            }
-                                        },
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = ripple(bounded = false)
-                                    )
-                                )
-                            }
-                            Text(
-                                text = LocalCustomTheme.current.expandQuestsText,
-                                fontWeight = FontWeight.ExtraLight,
-                                fontSize = 15.sp,
-                                modifier = Modifier.clickable(
-                                    onClick = {
-                                        isAllQuestsDialogVisible = true
-                                    },
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = ripple(bounded = false)
-                                )
-                            )
-
-                            if (!isSetToDefaultLauncher(context)) {
-                                Spacer(Modifier.size(8.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.clickable(onClick = {
-                                        openDefaultLauncherSettings(context)
-                                    })
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.baseline_info_24),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(30.dp),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(Modifier.size(8.dp))
-                                    Text(
-                                        text = "Set AmniQuest as your default launcher for the best experience",
-                                        fontSize = 15.sp,
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(
-                            start = 8.dp,
-                            bottom = WindowInsets.navigationBars.asPaddingValues()
-                                .calculateBottomPadding() + 8.dp
-                        ),
-                    horizontalAlignment = Alignment.End
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .background(
-                                color = LocalCustomTheme.current.getExtraColorScheme().toolBoxContainer,
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            .padding(15.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        sidePanelItems.forEach { item ->
-                            Box(
-                                modifier = Modifier
-                                    .size(35.dp)
-                                    .clickable(
-                                        onClick = { item.onClick() },
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = ripple(bounded = false)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Image(
-                                    painter = painterResource(item.icon),
-                                    contentDescription = item.contentDesc,
-                                    modifier = Modifier.size(28.dp),
-                                    colorFilter = ColorFilter.tint(
-                                        LocalCustomTheme.current.getRootColorScheme().primary.copy(alpha = 0.5f),
-                                        blendMode = BlendMode.Modulate
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
+            }
 
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(
-                            end = 8.dp,
-                            bottom = WindowInsets.navigationBars.asPaddingValues()
-                                .calculateBottomPadding() + 8.dp
-                        ),
-                    horizontalAlignment = Alignment.End
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        horizontalAlignment = Alignment.End
-                    ) {
-                        if (shortcuts.isEmpty()) {
-                            TextButton(onClick = {
-                                isAppSelectorVisible = true
-                            }) {
-                                Row {
-                                    Icon(
-                                        imageVector = Icons.Default.Add,
-                                        contentDescription = "Add Shortcuts"
-                                    )
-                                    Spacer(Modifier.size(4.dp))
-                                    Text(
-                                        text = "Add Shortcuts",
-                                        fontWeight = FontWeight.ExtraLight,
-                                        fontSize = 23.sp
-                                    )
-                                }
-                            }
+            HomeLayoutContent(
+                customizationInfo = customizationInfo,
+                timeText = time,
+                coins = coins,
+                streak = streak,
+                quests = displayQuests,
+                remainingTodayCount = remainingTodayCount,
+                shortcuts = displayShortcuts,
+                sidePanelItems = sidePanelItems,
+                showDefaultLauncherBanner = !isSetToDefaultLauncher(context),
+                swipeIconOffsetDp = swipeIconAnimation,
+                onCoinsClick = { navController?.navigate(RootRoute.Store.route) { launchSingleTop = true } },
+                onStreakClick = { navController?.navigate(RootRoute.ListAllQuest.route) { launchSingleTop = true } },
+                onClockClick = {
+                    try {
+                        val intent = android.content.Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).apply {
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        Text(
-                            text = "Screentime",
-                            fontWeight = FontWeight.ExtraLight,
-                            fontSize = 23.sp,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier
-                                .wrapContentWidth()
-                                .combinedClickable(onClick = {
-                                    navController?.navigate(RootRoute.ShowScreentimeStats.route)
-                                }, onLongClick = {
-                                    isAppSelectorVisible = true
-                                })
-                        )
-                        shortcuts.forEach { pkg ->
-                            val name = try {
-                                val appInfo = context.packageManager.getApplicationInfo(pkg, 0)
-                                appInfo.loadLabel(context.packageManager).toString()
-                            } catch (_: Exception) {
-                                pkg
+                        context.startActivity(intent)
+                    } catch (e: Exception) {
+                        try {
+                            val intent = android.content.Intent(android.provider.AlarmClock.ACTION_SET_ALARM).apply {
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
-
-                            Text(
-                                text = name,
-                                fontWeight = FontWeight.ExtraLight,
-                                fontSize = 23.sp,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier
-                                    .wrapContentWidth()
-                                    .combinedClickable(onClick = {
-                                        val intent = context.packageManager.getLaunchIntentForPackage(pkg)
-                                        intent?.let { context.startActivity(it) }
-                                    }, onLongClick = {
-                                        isAppSelectorVisible = true
-                                    })
-                            )
-                        }
-                    }
-                }
-
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowUp,
-                    contentDescription = if(navController!=null || LocalCustomTheme.current.docLink == null) "Swipe up" else "Click to read perks",
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .offset(y = swipeIconAnimation.dp)
-                        .padding(
-                            bottom = WindowInsets.navigationBarsIgnoringVisibility.asPaddingValues()
-                                .calculateBottomPadding() * 2
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                            navController?.navigate(RootRoute.AppList.route) {
+                            context.startActivity(intent)
+                        } catch (e2: Exception) {
+                            navController?.navigate(RootRoute.Customize.route) {
                                 launchSingleTop = true
                             }
                         }
-                )
-
-            }
+                    }
+                },
+                onClockLongClick = {
+                    navController?.navigate(RootRoute.Customize.route) {
+                        launchSingleTop = true
+                    }
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
+                onAddQuestsClick = { navController?.navigate(RootRoute.SelectTemplates.route) },
+                onExpandQuestsClick = { isAllQuestsDialogVisible = true },
+                onAddShortcutsClick = { openShortcutPicker() },
+                onDefaultLauncherClick = { openDefaultLauncherSettings(context) },
+                onSettingsClick = {
+                    navController?.navigate(RootRoute.SettingsScreen.route) {
+                        launchSingleTop = true
+                    }
+                },
+                onSwipeUpClick = {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                    navController?.navigate(RootRoute.AppList.route) {
+                        launchSingleTop = true
+                    }
+                }
+            )
 
         }
     }

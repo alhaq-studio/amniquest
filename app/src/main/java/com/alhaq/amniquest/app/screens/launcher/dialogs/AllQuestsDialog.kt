@@ -27,7 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,6 +64,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import com.alhaq.amniquest.R
 import com.alhaq.amniquest.app.navigation.RootRoute
+import com.alhaq.amniquest.app.screens.components.AmniEmptyState
+import com.alhaq.amniquest.app.screens.components.AmniTokens
 import com.alhaq.amniquest.app.theme.LocalIs24HrClock
 import com.alhaq.amniquest.backed.repositories.QuestRepository
 import com.alhaq.amniquest.core.utils.managers.QuestHelper
@@ -160,7 +162,7 @@ fun AllQuestsDialog(
         modifier = Modifier
             .fillMaxWidth(0.92f)
             .wrapContentHeight(),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(AmniTokens.DialogRadius),
         color = MaterialTheme.colorScheme.surfaceContainer,
         shadowElevation = 24.dp,
     ) {
@@ -297,7 +299,24 @@ fun AllQuestsDialog(
 
                         // Quest list
                         if (questList.isEmpty()) {
-                            EmptyQuestState()
+                            AmniEmptyState(
+                                icon = Icons.Default.CheckCircle,
+                                title = "No quests scheduled today",
+                                subtitle = if (showOnlyHardLockedQuests) {
+                                    "No active Hard-Locked quests right now."
+                                } else {
+                                    "Add a tiny daily anchor or check All Quests."
+                                },
+                                actionText = if (!showOnlyHardLockedQuests && rootNavController != null) "Add Quest" else null,
+                                onAction = if (!showOnlyHardLockedQuests && rootNavController != null) {
+                                    {
+                                        onDismiss()
+                                        rootNavController.navigate(RootRoute.SelectTemplates.route) {
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                } else null
+                            )
                         } else {
                             LazyColumn(
                                 modifier = Modifier.heightIn(max = 380.dp),
@@ -374,15 +393,17 @@ fun AllQuestsDialog(
                                                 IconButton(
                                                     onClick = {
                                                         onDismiss()
-                                                        rootNavController.navigate(RootRoute.QuestStats.route + baseQuest.id)
+                                                        rootNavController.navigate(RootRoute.QuestStats.route + baseQuest.id) {
+                                                            launchSingleTop = true
+                                                        }
                                                     },
-                                                    modifier = Modifier.size(36.dp)
+                                                    modifier = Modifier.size(AmniTokens.MinTouchTarget)
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Default.Edit,
-                                                        contentDescription = "Edit or view quest stats",
+                                                        imageVector = Icons.Default.Info,
+                                                        contentDescription = "View quest stats",
                                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(18.dp)
+                                                        modifier = Modifier.size(20.dp)
                                                     )
                                                 }
                                             }
@@ -407,16 +428,18 @@ fun AllQuestsDialog(
                     OutlinedButton(
                         onClick = {
                             onDismiss()
-                            rootNavController.navigate(RootRoute.ListAllQuest.route)
+                            rootNavController.navigate(RootRoute.ListAllQuest.route) {
+                                launchSingleTop = true
+                            }
                         },
-                        modifier = Modifier.height(40.dp)
+                        modifier = Modifier.heightIn(min = AmniTokens.ButtonMinHeight)
                     ) {
                         Text("All Quests")
                     }
                 }
                 FilledTonalButton(
                     onClick = onDismiss,
-                    modifier = Modifier.height(40.dp)
+                    modifier = Modifier.heightIn(min = AmniTokens.ButtonMinHeight)
                 ) {
                     Text("Close")
                 }

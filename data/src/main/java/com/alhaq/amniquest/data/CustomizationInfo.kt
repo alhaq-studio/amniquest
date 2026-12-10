@@ -2,31 +2,84 @@ package com.alhaq.amniquest.data
 
 import kotlinx.serialization.Serializable
 
+object DefaultUnlockedAssets {
+    val themes: Set<String> = setOf(
+        "Pitch Black",
+        "Paper Light",
+        "Midnight Glow",
+        "Obsidian Bento",
+        "Brutalist Grid",
+        "Warm Editorial",
+        "Emerald Glass",
+        "Mint Focus"
+    )
+
+    val widgets: Set<String> = setOf(
+        "Heat Map",
+        "Pixel Familiar",
+        "Weekly Habit Bar",
+        "Dot Matrix Heatmap",
+        "Compact Vertical Heatmap",
+        "Bento Heatmap Card"
+    )
+
+    val backgrounds: Set<String> = setOf(
+        "Solid Minimal",
+        "Pixel Grid",
+        "Paper Grain",
+        "Starfield Dust",
+        "Bento Dark",
+        "Architectural Grid",
+        "Emerald Aura"
+    )
+}
+
 @Serializable
 data class CustomizationInfo(
-    var purchasedThemes: HashSet<String> = hashSetOf("Pitch Black"),
+    var purchasedThemes: HashSet<String> = HashSet(DefaultUnlockedAssets.themes),
     var equippedTheme: String = "Pitch Black",
     var themeData: MutableMap<String, String> = mutableMapOf(),
 
-    var purchasedWidgets: HashSet<String> = hashSetOf("Heat Map", "Pixel Familiar"),
+    var purchasedWidgets: HashSet<String> = HashSet(DefaultUnlockedAssets.widgets),
     var equippedWidget: String = "Heat Map",
 
-    var purchasedBackgrounds: HashSet<String> = hashSetOf("Solid Minimal", "Pixel Grid"),
+    var purchasedBackgrounds: HashSet<String> = HashSet(DefaultUnlockedAssets.backgrounds),
     var equippedBackground: String = "Solid Minimal",
     var bgScale: Float = 1.0f,
     var bgOffsetX: Float = 0f,
     var bgOffsetY: Float = 0f,
     var bgDim: Float = 0.2f,
 
+    var homeLayout: String = "Classic",
+    var iconPack: String = "Default",
+    var showClock: Boolean = true,
     var clockStyle: String = "Bold",
     var clockSizeSp: Float = 42f,
+    var clockOffsetX: Float = 0f,
+    var clockOffsetY: Float = 0f,
     var is24Hr: Boolean = false,
     var textFont: String = "Default",
 
+    var showWidget: Boolean = true,
     var widgetScale: Float = 1.0f,
     var widgetOffsetX: Float = 0f,
     var widgetOffsetY: Float = 0f,
     var widgetAlpha: Float = 1.0f,
+
+    var showTodayQuestsHeader: Boolean = true,
+    var todayQuestsTitle: String = "Today's Quests",
+    var todayQuestsSizeSp: Float = 28f,
+    var todayQuestsOffsetX: Float = 0f,
+    var todayQuestsOffsetY: Float = 0f,
+    var showQuestsSection: Boolean = true,
+    var questItemSizeSp: Float = 22f,
+
+    var showShortcuts: Boolean = true,
+    var shortcutSizeSp: Float = 20f,
+    var showCoins: Boolean = true,
+    var showStreak: Boolean = true,
+    var showBottomDock: Boolean = true,
+    var showSwipeUpHint: Boolean = true,
 
     var hasUnlockedCustomWallpaper: Boolean = false,
     var customWallpaperPath: String? = null,

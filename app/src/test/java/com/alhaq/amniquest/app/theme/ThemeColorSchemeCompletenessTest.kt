@@ -16,7 +16,7 @@ class ThemeColorSchemeCompletenessTest {
 
     @Test
     fun allRegisteredThemes_defineCompleteNonDefaultM3TokensAndReadableContrast() {
-        assertEquals(7, themes.size)
+        assertEquals(14, themes.size)
 
         themes.forEach { (themeKey, theme) ->
             val scheme = theme.getRootColorScheme()

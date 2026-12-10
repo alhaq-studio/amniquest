@@ -11,6 +11,7 @@ import com.alhaq.amniquest.backed.triggerQuestSync
 import com.alhaq.amniquest.backed.triggerStatsSync
 import com.alhaq.amniquest.core.services.reloadServiceInfo
 import com.alhaq.amniquest.core.Supabase
+import com.alhaq.amniquest.core.core.utils.AppDiagnosticLogger
 import com.alhaq.amniquest.core.core.utils.CrashLogger
 import com.alhaq.amniquest.core.core.utils.VibrationHelper
 import javax.inject.Inject
@@ -25,6 +26,7 @@ class MyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // Register CrashLogger first so any startup issues are captured
+        AppDiagnosticLogger.init(this)
         Thread.setDefaultUncaughtExceptionHandler(CrashLogger(this))
 
         Supabase.initialize(this)
@@ -47,12 +49,14 @@ class MyApp : Application() {
             }
         } catch (e: Exception) {
             Log.e("MyApp", "Failed to register network callback or check online state", e)
+            AppDiagnosticLogger.logError("MyApp", "Failed to register network callback or check online state", e, this)
         }
 
         try {
             scheduleWeeklyBackup()
         } catch (e: Exception) {
             Log.e("MyApp", "Failed to schedule weekly backup", e)
+            AppDiagnosticLogger.logError("MyApp", "Failed to schedule weekly backup", e, this)
         }
     }
 

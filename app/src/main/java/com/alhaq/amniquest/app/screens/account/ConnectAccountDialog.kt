@@ -16,14 +16,17 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -48,8 +51,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.alhaq.amniquest.R
+import com.alhaq.amniquest.auth.AppAccountTaggingHelper
+import com.alhaq.amniquest.auth.GoogleAuthProvider
+import com.alhaq.amniquest.auth.GoogleSupabaseAuthHelper
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.core.Supabase
+import com.alhaq.amniquest.core.core.utils.AppDiagnosticLogger
+import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.providers.builtin.Email
@@ -60,6 +68,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ConnectAccountDialog(
     userRepository: UserRepository,
+    googleAuthProvider: GoogleAuthProvider? = null,
     onDismiss: () -> Unit,
     onSuccess: () -> Unit
 ) {
@@ -77,8 +86,15 @@ fun ConnectAccountDialog(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var verificationSent by remember { mutableStateOf(false) }
+    var otpCode by remember { mutableStateOf("") }
+    var isResetPasswordMode by remember { mutableStateOf(false) }
+    var recoveryCodeSent by remember { mutableStateOf(false) }
+    var recoveryOtp by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmNewPassword by remember { mutableStateOf("") }
 
-    val isEmailValid = email.contains("@") && email.contains(".")
+    val trimmedEmail = email.trim()
+    val isEmailValid = trimmedEmail.contains("@") && trimmedEmail.contains(".")
     val isPasswordValid = password.length >= 8
 
     AlertDialog(
@@ -87,7 +103,7 @@ fun ConnectAccountDialog(
         },
         title = {
             Text(
-                text = "Connect Cloud Account",
+                text = "Amni Account",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -100,38 +116,44 @@ fun ConnectAccountDialog(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Link your guest account to Supabase. All your local habits, XP, coins, and stats will be migrated safely.",
+                    text = "Sign in or create an Amni Account to enable optional cloud sync across your devices. Your local quests, stats, and reflections will be preserved.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                TabRow(
-                    selectedTabIndex = selectedTabIndex,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Tab(
-                        selected = selectedTabIndex == 0,
-                        onClick = {
-                            selectedTabIndex = 0
-                            errorMessage = null
-                            verificationSent = false
-                        },
-                        text = { Text("Sign In") }
-                    )
-                    Tab(
-                        selected = selectedTabIndex == 1,
-                        onClick = {
-                            selectedTabIndex = 1
-                            errorMessage = null
-                            verificationSent = false
-                        },
-                        text = { Text("Sign Up") }
-                    )
-                }
+                if (!isResetPasswordMode) {
+                    TabRow(
+                        selectedTabIndex = selectedTabIndex,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Tab(
+                            selected = selectedTabIndex == 0,
+                            onClick = {
+                                selectedTabIndex = 0
+                                errorMessage = null
+                                verificationSent = false
+                                isResetPasswordMode = false
+                                recoveryCodeSent = false
+                            },
+                            text = { Text("Sign In") }
+                        )
+                        Tab(
+                            selected = selectedTabIndex == 1,
+                            onClick = {
+                                selectedTabIndex = 1
+                                errorMessage = null
+                                verificationSent = false
+                                isResetPasswordMode = false
+                                recoveryCodeSent = false
+                            },
+                            text = { Text("Sign Up") }
+                        )
+                    }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
 
                 AnimatedVisibility(visible = errorMessage != null) {
                     errorMessage?.let {
@@ -144,13 +166,273 @@ fun ConnectAccountDialog(
                     }
                 }
 
-                if (verificationSent) {
+                if (googleAuthProvider?.isSupported == true && !verificationSent && !isResetPasswordMode) {
+                    OutlinedButton(
+                        onClick = {
+                            isLoading = true
+                            errorMessage = null
+                            scope.launch {
+                                val result = GoogleSupabaseAuthHelper.signInWithGoogle(
+                                    activityContext = context,
+                                    provider = googleAuthProvider,
+                                    userRepository = userRepository
+                                )
+                                withContext(Dispatchers.Main) {
+                                    isLoading = false
+                                    result.onSuccess { emailConnected ->
+                                        Toast.makeText(
+                                            context,
+                                            "Signed in with Google ($emailConnected)",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        onSuccess()
+                                        onDismiss()
+                                    }.onFailure { err ->
+                                        if (err !is GoogleSupabaseAuthHelper.CancellationError) {
+                                            errorMessage = err.message ?: "Google Sign-In failed"
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !isLoading,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AccountCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Continue with Google")
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        HorizontalDivider(modifier = Modifier.weight(1f))
+                        Text(
+                            text = "or continue with email",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                        HorizontalDivider(modifier = Modifier.weight(1f))
+                    }
+                }
+
+                if (isResetPasswordMode) {
+                    if (!recoveryCodeSent) {
+                        Text(
+                            text = "Enter your Amni Account email to receive a 6-digit password recovery code.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                        OutlinedTextField(
+                            value = email,
+                            onValueChange = {
+                                email = it
+                                errorMessage = null
+                            },
+                            label = { Text("Email") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Email, contentDescription = null)
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Email,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { focusManager.clearFocus() }
+                            )
+                        )
+                    } else {
+                        Text(
+                            text = "Enter the 6-digit recovery code sent to $trimmedEmail and choose a new password.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                        OutlinedTextField(
+                            value = recoveryOtp,
+                            onValueChange = { input ->
+                                recoveryOtp = input.filter { it.isDigit() }.take(6)
+                                errorMessage = null
+                            },
+                            label = { Text("6-Digit Recovery Code") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Next
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = newPassword,
+                            onValueChange = {
+                                newPassword = it
+                                errorMessage = null
+                            },
+                            label = { Text("New Password") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            visualTransformation = PasswordVisualTransformation(),
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Lock, contentDescription = null)
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Next
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = confirmNewPassword,
+                            onValueChange = {
+                                confirmNewPassword = it
+                                errorMessage = null
+                            },
+                            label = { Text("Confirm New Password") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            visualTransformation = PasswordVisualTransformation(),
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Lock, contentDescription = null)
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { focusManager.clearFocus() }
+                            )
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TextButton(
+                            onClick = {
+                                isResetPasswordMode = false
+                                recoveryCodeSent = false
+                                recoveryOtp = ""
+                                newPassword = ""
+                                confirmNewPassword = ""
+                                errorMessage = null
+                            },
+                            enabled = !isLoading
+                        ) {
+                            Text("Back to Sign In")
+                        }
+                        if (recoveryCodeSent) {
+                            TextButton(
+                                onClick = {
+                                    isLoading = true
+                                    errorMessage = null
+                                    scope.launch(Dispatchers.IO) {
+                                        try {
+                                            Supabase.supabase.auth.resetPasswordForEmail(trimmedEmail)
+                                            withContext(Dispatchers.Main) {
+                                                Toast.makeText(context, "Recovery code resent to $trimmedEmail", Toast.LENGTH_SHORT).show()
+                                            }
+                                        } catch (e: Exception) {
+                                            AppDiagnosticLogger.logError("ConnectAccountDialog", "Resend recovery code failed", e)
+                                            withContext(Dispatchers.Main) {
+                                                errorMessage = formatAuthErrorMessage(e)
+                                            }
+                                        } finally {
+                                            withContext(Dispatchers.Main) {
+                                                isLoading = false
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !isLoading
+                            ) {
+                                Text("Resend Code")
+                            }
+                        }
+                    }
+                } else if (verificationSent) {
                     Text(
-                        text = "Verification email sent to $email. Please check your inbox (and spam folder) to confirm your account.",
+                        text = "Enter the 6-digit verification code sent to $trimmedEmail (check spam if not in inbox).",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = otpCode,
+                        onValueChange = { input ->
+                            val digits = input.filter { it.isDigit() }.take(6)
+                            otpCode = digits
+                            errorMessage = null
+                        },
+                        label = { Text("6-Digit Code") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { focusManager.clearFocus() }
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TextButton(
+                            onClick = {
+                                verificationSent = false
+                                otpCode = ""
+                                errorMessage = null
+                            },
+                            enabled = !isLoading
+                        ) {
+                            Text("Back")
+                        }
+                        TextButton(
+                            onClick = {
+                                isLoading = true
+                                errorMessage = null
+                                scope.launch(Dispatchers.IO) {
+                                    try {
+                                        Supabase.supabase.auth.resendEmail(
+                                            type = OtpType.Email.SIGNUP,
+                                            email = trimmedEmail
+                                        )
+                                        withContext(Dispatchers.Main) {
+                                            Toast.makeText(context, "Verification code resent to $trimmedEmail", Toast.LENGTH_SHORT).show()
+                                        }
+                                    } catch (e: Exception) {
+                                        AppDiagnosticLogger.logError("ConnectAccountDialog", "Resend OTP failed", e)
+                                        withContext(Dispatchers.Main) {
+                                            errorMessage = formatAuthErrorMessage(e)
+                                        }
+                                    } finally {
+                                        withContext(Dispatchers.Main) {
+                                            isLoading = false
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isLoading
+                        ) {
+                            Text("Resend Code")
+                        }
+                    }
                 } else {
                     OutlinedTextField(
                         value = email,
@@ -205,6 +487,24 @@ fun ConnectAccountDialog(
                         )
                     )
 
+                    if (selectedTabIndex == 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    isResetPasswordMode = true
+                                    recoveryCodeSent = false
+                                    errorMessage = null
+                                },
+                                enabled = !isLoading
+                            ) {
+                                Text("Forgot password?")
+                            }
+                        }
+                    }
+
                     if (selectedTabIndex == 1) {
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -247,11 +547,126 @@ fun ConnectAccountDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (verificationSent) {
-                        onDismiss()
+                    if (isResetPasswordMode) {
+                        if (!recoveryCodeSent) {
+                            if (trimmedEmail.isBlank() || !isEmailValid) {
+                                errorMessage = "Please enter a valid email address"
+                                return@Button
+                            }
+                            isLoading = true
+                            errorMessage = null
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    Supabase.supabase.auth.resetPasswordForEmail(trimmedEmail)
+                                    withContext(Dispatchers.Main) {
+                                        recoveryCodeSent = true
+                                    }
+                                } catch (e: Exception) {
+                                    AppDiagnosticLogger.logError("ConnectAccountDialog", "Send recovery code failed", e)
+                                    withContext(Dispatchers.Main) {
+                                        errorMessage = formatAuthErrorMessage(e)
+                                    }
+                                } finally {
+                                    withContext(Dispatchers.Main) {
+                                        isLoading = false
+                                    }
+                                }
+                            }
+                        } else {
+                            val code = recoveryOtp.trim()
+                            when {
+                                code.length != 6 -> {
+                                    errorMessage = "Please enter the 6-digit recovery code"
+                                    return@Button
+                                }
+                                newPassword.length < 8 -> {
+                                    errorMessage = "New password must be at least 8 characters"
+                                    return@Button
+                                }
+                                newPassword != confirmNewPassword -> {
+                                    errorMessage = "Passwords do not match"
+                                    return@Button
+                                }
+                            }
+                            isLoading = true
+                            errorMessage = null
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    Supabase.supabase.auth.verifyEmailOtp(
+                                        type = OtpType.Email.RECOVERY,
+                                        email = trimmedEmail,
+                                        token = code
+                                    )
+                                    Supabase.supabase.auth.updateUser {
+                                        password = newPassword
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(context, "Password updated! You can now sign in.", Toast.LENGTH_LONG).show()
+                                        isResetPasswordMode = false
+                                        recoveryCodeSent = false
+                                        recoveryOtp = ""
+                                        newPassword = ""
+                                        confirmNewPassword = ""
+                                        selectedTabIndex = 0
+                                    }
+                                } catch (e: Exception) {
+                                    AppDiagnosticLogger.logError("ConnectAccountDialog", "Recovery OTP reset failed", e)
+                                    withContext(Dispatchers.Main) {
+                                        errorMessage = formatAuthErrorMessage(e)
+                                    }
+                                } finally {
+                                    withContext(Dispatchers.Main) {
+                                        isLoading = false
+                                    }
+                                }
+                            }
+                        }
                         return@Button
                     }
-                    if (email.isBlank() || password.isBlank()) {
+                    if (verificationSent) {
+                        val code = otpCode.trim()
+                        if (code.length != 6) {
+                            errorMessage = "Please enter the 6-digit verification code"
+                            return@Button
+                        }
+                        isLoading = true
+                        errorMessage = null
+                        scope.launch(Dispatchers.IO) {
+                            try {
+                                Supabase.supabase.auth.verifyEmailOtp(
+                                    type = OtpType.Email.SIGNUP,
+                                    email = trimmedEmail,
+                                    token = code
+                                )
+                                val userId = Supabase.supabase.auth.currentUserOrNull()?.id ?: ""
+                                if (userId.isNotBlank()) {
+                                    userRepository.onAuthenticationSuccess(userId, trimmedEmail)
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(context, "Amni Account verified and connected!", Toast.LENGTH_LONG).show()
+                                        onSuccess()
+                                        onDismiss()
+                                    }
+                                } else {
+                                    withContext(Dispatchers.Main) {
+                                        errorMessage = "Verification succeeded, please tap Sign In to continue."
+                                        verificationSent = false
+                                        selectedTabIndex = 0
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                AppDiagnosticLogger.logError("ConnectAccountDialog", "OTP verification failed", e)
+                                withContext(Dispatchers.Main) {
+                                    errorMessage = formatAuthErrorMessage(e)
+                                }
+                            } finally {
+                                withContext(Dispatchers.Main) {
+                                    isLoading = false
+                                }
+                            }
+                        }
+                        return@Button
+                    }
+                    if (trimmedEmail.isBlank() || password.isBlank()) {
                         errorMessage = "Please fill in all fields"
                         return@Button
                     }
@@ -275,14 +690,14 @@ fun ConnectAccountDialog(
                         try {
                             if (selectedTabIndex == 0) {
                                 Supabase.supabase.auth.signInWith(Email) {
-                                    this.email = email.trim()
+                                    this.email = trimmedEmail
                                     this.password = password
                                 }
                                 val userId = Supabase.supabase.auth.currentUserOrNull()?.id ?: ""
                                 if (userId.isNotBlank()) {
-                                    userRepository.onAuthenticationSuccess(userId, email.trim())
+                                    userRepository.onAuthenticationSuccess(userId, trimmedEmail)
                                     withContext(Dispatchers.Main) {
-                                        Toast.makeText(context, "Account connected! Offline progress backed up to cloud.", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, "Amni Account connected! Cloud sync enabled.", Toast.LENGTH_LONG).show()
                                         onSuccess()
                                         onDismiss()
                                     }
@@ -293,14 +708,15 @@ fun ConnectAccountDialog(
                                 }
                             } else {
                                 Supabase.supabase.auth.signUpWith(Email) {
-                                    this.email = email.trim()
+                                    this.email = trimmedEmail
                                     this.password = password
+                                    this.data = AppAccountTaggingHelper.buildSignUpMetadata()
                                 }
                                 val user = Supabase.supabase.auth.currentUserOrNull()
                                 if (user != null) {
-                                    userRepository.onAuthenticationSuccess(user.id, email.trim())
+                                    userRepository.onAuthenticationSuccess(user.id, trimmedEmail)
                                     withContext(Dispatchers.Main) {
-                                        Toast.makeText(context, "Account created and connected! Progress synced.", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, "Amni Account created and connected! Progress synced.", Toast.LENGTH_LONG).show()
                                         onSuccess()
                                         onDismiss()
                                     }
@@ -311,12 +727,18 @@ fun ConnectAccountDialog(
                                 }
                             }
                         } catch (e: AuthRestException) {
+                            AppDiagnosticLogger.logError("ConnectAccountDialog", "AuthRestException: ${e.error}", e)
                             withContext(Dispatchers.Main) {
-                                errorMessage = e.errorDescription.ifBlank { e.message ?: "Authentication error" }
+                                val msg = formatAuthErrorMessage(e)
+                                errorMessage = msg
+                                if (isEmailNotConfirmedError(e)) {
+                                    verificationSent = true
+                                }
                             }
                         } catch (e: Exception) {
+                            AppDiagnosticLogger.logError("ConnectAccountDialog", "Auth exception", e)
                             withContext(Dispatchers.Main) {
-                                errorMessage = e.message ?: "Authentication failed"
+                                errorMessage = formatAuthErrorMessage(e)
                             }
                         } finally {
                             withContext(Dispatchers.Main) {
@@ -337,7 +759,9 @@ fun ConnectAccountDialog(
                 }
                 Text(
                     text = when {
-                        verificationSent -> "Close"
+                        isResetPasswordMode && !recoveryCodeSent -> "Send Recovery Code"
+                        isResetPasswordMode -> "Reset Password"
+                        verificationSent -> "Verify & Connect"
                         selectedTabIndex == 0 -> "Sign In & Sync"
                         else -> "Sign Up & Sync"
                     }
@@ -353,4 +777,38 @@ fun ConnectAccountDialog(
             }
         }
     )
+}
+
+internal fun isEmailNotConfirmedError(error: Throwable): Boolean {
+    val rest = error as? AuthRestException ?: return false
+    val code = rest.error.lowercase()
+    val desc = rest.errorDescription.lowercase()
+    return code.contains("email_not_confirmed") || desc.contains("email not confirmed")
+}
+
+internal fun formatAuthErrorMessage(error: Throwable): String {
+    if (error is AuthRestException) {
+        val code = error.error.lowercase()
+        val desc = error.errorDescription.lowercase()
+        return when {
+            code.contains("invalid_credentials") || desc.contains("invalid login credentials") ->
+                "Incorrect email or password."
+            code.contains("email_not_confirmed") || desc.contains("email not confirmed") ->
+                "Email not verified yet. Enter the 6-digit code sent to your email or tap Resend."
+            code.contains("user_already_exists") || desc.contains("already registered") ->
+                "An Amni Account with this email already exists. Switch to Sign In."
+            code.contains("otp_expired") || desc.contains("token has expired") || desc.contains("invalid otp") ->
+                "Verification code expired or invalid. Tap Resend to get a new 6-digit code."
+            code.contains("over_email_send_rate_limit") || desc.contains("rate limit") ->
+                "Too many emails sent. Please wait a minute and try again."
+            else -> error.errorDescription.ifBlank { error.message ?: "Authentication error" }
+        }
+    }
+    val raw = error.message.orEmpty()
+    if (raw.contains("Unable to resolve host", ignoreCase = true) ||
+        raw.contains("Failed to connect", ignoreCase = true)
+    ) {
+        return "Network unavailable. Please check your internet connection."
+    }
+    return raw.ifBlank { "Authentication failed" }
 }

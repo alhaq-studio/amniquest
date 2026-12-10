@@ -1,7 +1,7 @@
 Categories:
+  - Digital Wellbeing
   - Habit Tracker
   - Launcher
-  - Time Tracker
 License: GPL-3.0-only
 AuthorName: Habib Mukhlis
 AuthorWebSite: https://alhaq.uk
@@ -23,7 +23,7 @@ Builds:
     submodules: true
     sudo:
       - apt-get update
-      - apt-get install -y cmake ninja-build
+      - apt-get install -y cmake make ninja-build
     gradle:
       - fdroid
     output: build/outputs/apk/fdroid/release/app-fdroid-universal-release-unsigned.apk

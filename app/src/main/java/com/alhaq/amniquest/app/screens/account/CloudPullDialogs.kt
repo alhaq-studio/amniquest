@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.alhaq.amniquest.backed.repositories.LogoutMode
 
 enum class CloudPullMode {
     MERGE_WITH_LOCAL,
@@ -303,6 +304,76 @@ fun OverwriteLocalWarningDialog(
                 )
             ) {
                 Text("Overwrite Local")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun LogoutOptionsDialog(
+    onConfirm: (LogoutMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedMode by remember { mutableStateOf(LogoutMode.KEEP_LOCAL_DATA) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Info,
+                contentDescription = "Sign Out Options",
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text(
+                text = "Sign Out of Amni Account",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Cloud sync will be turned off. Your remote cloud data will never be deleted.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                PullOptionCard(
+                    title = "Keep local data on device",
+                    subtitle = "Recommended. Signs out of your Amni Account, turns off cloud sync, and keeps all quests, stats, reflections, settings, and AI models on this device.",
+                    selected = selectedMode == LogoutMode.KEEP_LOCAL_DATA,
+                    onClick = { selectedMode = LogoutMode.KEEP_LOCAL_DATA }
+                )
+
+                PullOptionCard(
+                    title = "Sign out & clear synced account data",
+                    subtitle = "Flushes pending syncs first, signs out, clears your cloud account profile cache on this device, and turns off cloud sync. Local quests, reflections, AI models, and app setup stay intact.",
+                    selected = selectedMode == LogoutMode.CLEAR_SYNCED_ACCOUNT_DATA,
+                    isDestructive = false,
+                    onClick = { selectedMode = LogoutMode.CLEAR_SYNCED_ACCOUNT_DATA }
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onDismiss()
+                    onConfirm(selectedMode)
+                }
+            ) {
+                Text("Sign Out")
             }
         },
         dismissButton = {

@@ -177,6 +177,9 @@ dependencies {
     add("playImplementation", platform("com.google.firebase:firebase-bom:34.3.0"))
     add("playImplementation", "com.google.firebase:firebase-messaging")
     add("playImplementation", libs.play.billing)
+    add("playImplementation", "androidx.credentials:credentials:1.5.0")
+    add("playImplementation", "androidx.credentials:credentials-play-services-auth:1.5.0")
+    add("playImplementation", "com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation(libs.onnxruntime.android)
     implementation(project(":ai"))
 

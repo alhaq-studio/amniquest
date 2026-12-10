@@ -2,6 +2,7 @@ package com.alhaq.amniquest.app.screens.launcher.widget
 
 import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,11 +53,15 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.abs
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -103,9 +108,23 @@ fun WidgetScreen(
         if (!isWidgetManagement) {
             val listState = rememberLazyListState()
             val density = LocalDensity.current
+            val hapticFeedback = LocalHapticFeedback.current
             val pullThresholdPx = with(density) { 120.dp.toPx() }
             var overscrollPullPx by remember { mutableFloatStateOf(0f) }
             var navigatedHome by remember { mutableStateOf(false) }
+
+            val navigateBackHome: () -> Unit = {
+                if (!navigatedHome) {
+                    navigatedHome = true
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (!navController.popBackStack()) {
+                        navController.navigate(RootRoute.HomeScreen.route) {
+                            launchSingleTop = true
+                            popUpTo(RootRoute.HomeScreen.route) { inclusive = true }
+                        }
+                    }
+                }
+            }
 
             val nestedScrollConnection = remember(pullThresholdPx) {
                 object : NestedScrollConnection {
@@ -120,14 +139,8 @@ fun WidgetScreen(
                             listState.firstVisibleItemScrollOffset == 0
                         ) {
                             overscrollPullPx += available.y
-                            if (overscrollPullPx >= pullThresholdPx && !navigatedHome) {
-                                navigatedHome = true
-                                if (!navController.popBackStack()) {
-                                    navController.navigate(RootRoute.HomeScreen.route) {
-                                        launchSingleTop = true
-                                        popUpTo(RootRoute.HomeScreen.route) { inclusive = true }
-                                    }
-                                }
+                            if (overscrollPullPx >= pullThresholdPx) {
+                                navigateBackHome()
                             }
                         } else if (available.y < 0f || consumed.y < 0f) {
                             overscrollPullPx = 0f
@@ -152,6 +165,40 @@ fun WidgetScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .nestedScroll(nestedScrollConnection)
+                        .pointerInput(Unit) {
+                            var totalDragX = 0f
+                            var totalDragY = 0f
+                            var gestureHandled = false
+                            detectDragGestures(
+                                onDragStart = {
+                                    totalDragX = 0f
+                                    totalDragY = 0f
+                                    gestureHandled = false
+                                },
+                                onDragEnd = {
+                                    totalDragX = 0f
+                                    totalDragY = 0f
+                                    gestureHandled = false
+                                },
+                                onDragCancel = {
+                                    totalDragX = 0f
+                                    totalDragY = 0f
+                                    gestureHandled = false
+                                },
+                                onDrag = { change, dragAmount ->
+                                    totalDragX += dragAmount.x
+                                    totalDragY += dragAmount.y
+                                    if (!gestureHandled &&
+                                        abs(totalDragX) > abs(totalDragY) &&
+                                        totalDragX > 28f
+                                    ) {
+                                        gestureHandled = true
+                                        change.consume()
+                                        navigateBackHome()
+                                    }
+                                }
+                            )
+                        }
                 ) {
                     Column(
                         modifier = Modifier

@@ -102,19 +102,18 @@ fun SelectFromTemplates(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            val showLoginRequiredDialog = remember { mutableStateOf(false) }
-            if (showLoginRequiredDialog.value) {
+            if (showLoginRequiredDialog) {
                 AlertDialog(
-                    onDismissRequest = { showLoginRequiredDialog.value = false },
+                    onDismissRequest = { viewModel.hideLoginDialog() },
                     title = {
-                        Text(text = "Login Required For this quest")
+                        Text(text = "Sign-In Required")
                     },
                     text = {
-                        Text("This quest can only be performed by signed up users to prevent abuse. Please Logout and try again!\n\n HomeScreen > Open profile > 3 dots > Logout")
+                        Text("This quest requires a signed-in account. You can sign in from Settings.")
                     },
                     confirmButton = {
                         TextButton(onClick = {
-                            showLoginRequiredDialog.value = false
+                            viewModel.hideLoginDialog()
                         }) {
                             Text("Okay")
                         }
@@ -140,6 +139,59 @@ fun SelectFromTemplates(
                                 }
                             }
                         )
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // Starter Packs Carousel (3-quest bundles)
+                        Text(
+                            text = "Starter Packs",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val starterPacks = remember {
+                            listOf(
+                                Triple("Daily Islamic Anchor", "Fajr + Quran + Muhasabah", listOf("fajr-prayer", "daily-quran", "evening-muhasabah-shukr")),
+                                Triple("Mindful Morning", "No-Phone + Hydration + Gratitude", listOf("no-phone-morning", "morning-hydration", "gratitude-journal")),
+                                Triple("Deep Work Starter", "Focus Block + Reading + 3-MIT", listOf("level-study", "read-book", "evening-3-mit"))
+                            )
+                        }
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            items(starterPacks) { (packTitle, packDesc, packIds) ->
+                                AmniSectionCard(
+                                    modifier = Modifier.width(230.dp),
+                                    onClick = {
+                                        viewModel.addStarterPack(packIds) {
+                                            Toast.makeText(context, "Added $packTitle pack", Toast.LENGTH_SHORT).show()
+                                            navController.popBackStack()
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        text = packTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = packDesc,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    AmniBadge(
+                                        text = "Add 3-Quest Pack",
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                        }
                         Spacer(modifier = Modifier.height(16.dp))
 
                         // Search Bar
@@ -231,7 +283,7 @@ fun SelectFromTemplates(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         onClick = {
                             if (template.integration.isLoginRequired && viewModel.isAnonymous) {
-                                showLoginRequiredDialog.value = true
+                                viewModel.showLoginDialog()
                             } else {
                                 viewModel.selectTemplate(template)
                                 if (template.integration == IntegrationId.EXTERNAL_INTEGRATION) {
@@ -411,6 +463,28 @@ private fun ActivityCard(
                     overflow = TextOverflow.Ellipsis
                 )
 
+                if (!template.twoMinVersion.isNullOrBlank()) {
+                    Text(
+                        text = "2-min start: ${template.twoMinVersion}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 4.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (!template.cueText.isNullOrBlank()) {
+                    Text(
+                        text = "Cue: ${template.cueText}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 if (template.requirements != "none" && template.requirements.isNotBlank()) {
                     Text(
                         text = "Requirements: ${template.requirements}",
@@ -426,6 +500,13 @@ private fun ActivityCard(
                     modifier = Modifier.padding(top = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (template.isFeatured == true) {
+                        AmniBadge(
+                            text = "Featured",
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                     AmniBadge(
                         text = template.category,
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,

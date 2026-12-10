@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -210,15 +211,26 @@ fun ListAllQuests(navHostController: NavHostController, viewModel: ListAllQuests
                     }
                 }
                 items(questList, key = { it.id }) { questBase: CommonQuestInfo ->
+                    val isScheduledToday = !questBase.is_destroyed && questBase.selected_days.contains(todayDay)
                     QuestItem(
                         quest = questBase,
                         is24Hr = is24Hr,
-                        isScheduledToday = !questBase.is_destroyed && questBase.selected_days.contains(todayDay),
+                        isScheduledToday = isScheduledToday,
                         onClick = {
-                            navHostController.navigate(RootRoute.QuestStats.route + questBase.id)
+                            if (isScheduledToday) {
+                                navHostController.navigate(RootRoute.ViewQuest.route + questBase.id) {
+                                    launchSingleTop = true
+                                }
+                            } else {
+                                navHostController.navigate(RootRoute.QuestStats.route + questBase.id) {
+                                    launchSingleTop = true
+                                }
+                            }
                         },
-                        onQuickRun = {
-                            navHostController.navigate(RootRoute.ViewQuest.route + questBase.id)
+                        onViewStats = {
+                            navHostController.navigate(RootRoute.QuestStats.route + questBase.id) {
+                                launchSingleTop = true
+                            }
                         }
                     )
                 }
@@ -238,7 +250,7 @@ private fun QuestItem(
     is24Hr: Boolean,
     isScheduledToday: Boolean,
     onClick: () -> Unit,
-    onQuickRun: () -> Unit
+    onViewStats: () -> Unit
 ) {
     AmniSectionCard(onClick = onClick) {
         Row(
@@ -301,14 +313,12 @@ private fun QuestItem(
                 )
             }
 
-            if (isScheduledToday) {
-                IconButton(onClick = onQuickRun) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "Open Quest",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
+            IconButton(onClick = onViewStats) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = "Quest Stats",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
