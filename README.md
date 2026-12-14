@@ -28,12 +28,14 @@ Click on any image to enlarge.
 
 <table>
   <tr>
-    <td><img src='fastlane/metadata/android/en-US/images/phoneScreenshots/1.png' width='120'></td>
-    <td><img src='fastlane/metadata/android/en-US/images/phoneScreenshots/2.png' width='120'></td>
-    <td><img src='fastlane/metadata/android/en-US/images/phoneScreenshots/3.png' width='120'></td>
-    <td><img src='fastlane/metadata/android/en-US/images/phoneScreenshots/4.png' width='120'></td>
-    <td><img src='fastlane/metadata/android/en-US/images/phoneScreenshots/5.png' width='120'></td>
-    <td><img src='fastlane/metadata/android/en-US/images/phoneScreenshots/6.png' width='120'></td>
+    <td><img src='fastlane/metadata/android/en-US/images/phoneScreenshots/01_app_usage_breakdown.jpg' width='120'></td>
+    <td><img src='fastlane/metadata/android/en-US/images/phoneScreenshots/02_app_usage.jpg' width='120'></td>
+    <td><img src='fastlane/metadata/android/en-US/images/phoneScreenshots/03_stats_progress.jpg' width='120'></td>
+    <td><img src='fastlane/metadata/android/en-US/images/phoneScreenshots/04_widgets.jpg' width='120'></td>
+    <td><img src='fastlane/metadata/android/en-US/images/phoneScreenshots/05_all_quests.jpg' width='120'></td>
+    <td><img src='fastlane/metadata/android/en-US/images/phoneScreenshots/06_app_list.jpg' width='120'></td>
+    <td><img src='fastlane/metadata/android/en-US/images/phoneScreenshots/07_community_hub.jpg' width='120'></td>
+    <td><img src='fastlane/metadata/android/en-US/images/phoneScreenshots/08_local_reflection.jpg' width='120'></td>
   </tr>
 </table>
 
