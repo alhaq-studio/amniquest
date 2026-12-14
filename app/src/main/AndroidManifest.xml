@@ -33,6 +33,10 @@
         <package android:name="com.alhaq.amnishield" />
         <package android:name="com.alhaq.amnishield.debug" />
         <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
             <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
         </intent>
         <intent>
@@ -97,6 +101,15 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:host="signup"
+                    android:scheme="amniquest" />
+            </intent-filter>
+
+            <intent-filter android:label="AmniQuest License Activation">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="activate"
                     android:scheme="amniquest" />
             </intent-filter>
         </activity>

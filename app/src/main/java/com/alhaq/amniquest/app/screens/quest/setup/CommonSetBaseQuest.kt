@@ -27,13 +27,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -42,11 +45,17 @@ import com.alhaq.amniquest.app.screens.quest.setup.components.SelectDaysOfWeek
 import com.alhaq.amniquest.app.screens.quest.setup.components.SetTimeRange
 import com.alhaq.amniquest.app.screens.quest.setup.deep_focus.SelectAppsDialog
 import com.alhaq.amniquest.app.theme.LocalIs24HrClock
+import com.alhaq.amniquest.backed.repositories.CommunityRepository
+import com.alhaq.amniquest.backed.repositories.CommunityRepositoryEntryPoint
 import com.alhaq.amniquest.core.core.utils.getCurrentDate
 import com.alhaq.amniquest.core.core.utils.getCurrentDay
 import com.alhaq.amniquest.core.core.utils.managers.QuestBlockScope
 import com.alhaq.amniquest.core.core.utils.readableMinuteRange
+import com.alhaq.amniquest.core.utils.SupervisionManager
+import com.alhaq.amniquest.data.AccountabilityGroupCache
 import com.alhaq.amniquest.data.QuestInfoState
+import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -58,7 +67,40 @@ fun CommonSetBaseQuest(
     onAdvancedMdEditor: () -> Unit = {}
 ) {
     val is24Hr = LocalIs24HrClock.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showCustomAppsDialog by remember { mutableStateOf(false) }
+
+    val communityRepo = remember(context) {
+        runCatching {
+            EntryPointAccessors.fromApplication(
+                context.applicationContext,
+                CommunityRepositoryEntryPoint::class.java
+            ).communityRepository()
+        }.getOrNull()
+    }
+    val supervisionState = remember(context) { SupervisionManager.getState(context) }
+    var cachedGroups by remember { mutableStateOf<List<AccountabilityGroupCache>>(emptyList()) }
+    var linkedGroupIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var sharedLabel by remember(questInfoState.id) { mutableStateOf("") }
+
+    val canShowGroupLinks = !supervisionState.isCloudCommunityBlocked || supervisionState.allowOfficialCircles
+    LaunchedEffect(questInfoState.id, communityRepo) {
+        if (communityRepo != null && canShowGroupLinks) {
+            runCatching {
+                val allCached = communityRepo.getCachedGroups()
+                cachedGroups = if (supervisionState.isCloudCommunityBlocked) {
+                    allCached.filter { it.myRole == CommunityRepository.ROLE_OFFICIAL_CIRCLE }
+                } else {
+                    allCached
+                }
+                val links = communityRepo.getLinksForQuest(questInfoState.id)
+                linkedGroupIds = links.filter { it.shareEnabled }.map { it.groupId }.toSet()
+                sharedLabel = links.firstOrNull()?.sharedLabel
+                    ?: questInfoState.title.take(48)
+            }
+        }
+    }
 
     if (showCustomAppsDialog) {
         val selectedApps = remember(questInfoState.customBlockedPackages) {
@@ -165,6 +207,44 @@ fun CommonSetBaseQuest(
             }
 
             if (questInfoState.isHardLock) {
+                val hasFiniteWindow = questInfoState.effectiveStartMinute() > 0 || questInfoState.effectiveEndMinute() < 1440
+                val supportsAutoConfirm = questInfoState.integrationId == com.alhaq.amniquest.data.BaseIntegrationId.DEEP_FOCUS && hasFiniteWindow
+                if (!supportsAutoConfirm && questInfoState.autoCompleteOnWindowEnd) {
+                    questInfoState.autoCompleteOnWindowEnd = false
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = supportsAutoConfirm) {
+                            questInfoState.autoCompleteOnWindowEnd = !questInfoState.autoCompleteOnWindowEnd
+                        }
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Auto-confirm when window ends",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (supportsAutoConfirm) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (supportsAutoConfirm) {
+                                "Automatically marks this focus quest complete when ($windowLabel) finishes."
+                            } else {
+                                "This quest type does not support automatic verification (requires a time-windowed Hard-Lock focus quest)."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = questInfoState.autoCompleteOnWindowEnd && supportsAutoConfirm,
+                        enabled = supportsAutoConfirm,
+                        onCheckedChange = { questInfoState.autoCompleteOnWindowEnd = it }
+                    )
+                }
+
                 Text(
                     text = "Blocking Scope",
                     style = MaterialTheme.typography.labelMedium,
@@ -295,6 +375,81 @@ fun CommonSetBaseQuest(
                         valueRange = 5f..180f,
                         steps = 34
                     )
+                }
+            }
+        }
+    }
+
+    if (communityRepo != null && canShowGroupLinks && cachedGroups.isNotEmpty()) {
+        val hasPrivateGroups = cachedGroups.any { it.myRole != CommunityRepository.ROLE_OFFICIAL_CIRCLE }
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Share with Accountability Group (Opt-In)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Optional: private groups share completion status and streak only. Official circles count anonymous daily completions with zero usernames or titles. Photos and reflections always stay on your device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val effectiveLabel = if (supervisionState.isSupervised) {
+                    questInfoState.integrationId.name.lowercase().replace('_', ' ')
+                } else {
+                    sharedLabel.ifBlank { questInfoState.title }.take(48).ifBlank { "Daily Quest" }
+                }
+                if (!supervisionState.isSupervised && hasPrivateGroups) {
+                    OutlinedTextField(
+                        value = sharedLabel,
+                        onValueChange = { next ->
+                            sharedLabel = next.take(48)
+                            scope.launch {
+                                linkedGroupIds.forEach { gid ->
+                                    communityRepo.setQuestGroupLink(questInfoState.id, gid, sharedLabel, true)
+                                }
+                            }
+                        },
+                        label = { Text("Label Visible to Group") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    cachedGroups.forEach { grp ->
+                        val selected = grp.id in linkedGroupIds
+                        val chipLabel = if (grp.myRole == CommunityRepository.ROLE_OFFICIAL_CIRCLE) {
+                            "${grp.name} (Official)"
+                        } else {
+                            grp.name
+                        }
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                val nextSelected = !selected
+                                linkedGroupIds = if (nextSelected) linkedGroupIds + grp.id else linkedGroupIds - grp.id
+                                scope.launch {
+                                    communityRepo.setQuestGroupLink(
+                                        questId = questInfoState.id,
+                                        groupId = grp.id,
+                                        sharedLabel = effectiveLabel,
+                                        enabled = nextSelected
+                                    )
+                                }
+                            },
+                            label = { Text(chipLabel) }
+                        )
+                    }
                 }
             }
         }

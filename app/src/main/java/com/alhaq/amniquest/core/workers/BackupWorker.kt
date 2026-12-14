@@ -4,21 +4,18 @@ import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.alhaq.amniquest.backed.repositories.AppWidgetConfigDao
+import com.alhaq.amniquest.backed.repositories.QuestRepository
+import com.alhaq.amniquest.backed.repositories.StatsRepository
+import com.alhaq.amniquest.backed.repositories.UserRepository
+import com.alhaq.amniquest.core.utils.BackupManager
+import com.alhaq.amniquest.core.utils.LocalBackupStorage
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.alhaq.amniquest.backed.repositories.AppWidgetConfigDao
-import com.alhaq.amniquest.backed.repositories.QuestRepository
-import com.alhaq.amniquest.backed.repositories.StatsRepository
-import com.alhaq.amniquest.backed.repositories.UserRepository
-import com.alhaq.amniquest.core.utils.BackupManager
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class BackupWorker(
     context: Context,
@@ -36,48 +33,31 @@ class BackupWorker(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         try {
+            val backupStore = LocalBackupStorage.store(applicationContext)
+            if (!backupStore.isAutoBackupEnabled()) {
+                Log.d("BackupWorker", "Automatic local backup is disabled; skipping.")
+                return@withContext Result.success()
+            }
+
             val entryPoint = EntryPointAccessors.fromApplication(
                 applicationContext,
                 BackupWorkerEntryPoint::class.java
             )
-
-            val userRepository = entryPoint.userRepository()
-            val questRepository = entryPoint.questRepository()
-            val statsRepository = entryPoint.statsRepository()
-            val widgetConfigDao = entryPoint.widgetConfigDao()
 
             val settingsSp = applicationContext.getSharedPreferences("private_settings", Context.MODE_PRIVATE)
             val password = settingsSp.getString("backup_password", null)
 
             val backupJson = BackupManager.createBackup(
                 applicationContext,
-                userRepository,
-                questRepository,
-                statsRepository,
-                widgetConfigDao,
+                entryPoint.userRepository(),
+                entryPoint.questRepository(),
+                entryPoint.statsRepository(),
+                entryPoint.widgetConfigDao(),
                 password
             )
 
-            // Save to backups directory
-            val backupDir = File(applicationContext.filesDir, "backups")
-            if (!backupDir.exists()) {
-                backupDir.mkdirs()
-            }
-
-            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val backupFile = File(backupDir, "auto_backup_$timestamp.json")
-            backupFile.writeText(backupJson)
-
-            // Keep only the last 5 auto-backups to prevent storage bloat
-            val backupFiles = backupDir.listFiles()?.sortedBy { it.lastModified() }
-            if (backupFiles != null && backupFiles.size > 5) {
-                val deleteCount = backupFiles.size - 5
-                for (i in 0 until deleteCount) {
-                    backupFiles[i].delete()
-                }
-            }
-
-            Log.i("BackupWorker", "Automatic weekly backup created successfully: ${backupFile.name}")
+            val backupFile = LocalBackupStorage.saveAutoBackup(applicationContext, backupJson)
+            Log.i("BackupWorker", "Automatic local backup created successfully: ${backupFile.name}")
             Result.success()
         } catch (e: Exception) {
             Log.e("BackupWorker", "Automatic backup worker execution failed", e)

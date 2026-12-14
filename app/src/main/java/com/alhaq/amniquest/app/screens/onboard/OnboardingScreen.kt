@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,22 +18,33 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat.startForegroundService
@@ -51,6 +63,7 @@ import com.alhaq.amniquest.core.core.utils.managers.checkUsagePermission
 import com.alhaq.amniquest.core.core.utils.managers.isSetToDefaultLauncher
 import com.alhaq.amniquest.core.core.utils.managers.openDefaultLauncherSettings
 import com.alhaq.amniquest.core.services.AppBlockerService
+import com.alhaq.amniquest.core.utils.SupervisionManager
 import com.alhaq.amniquest.core.utils.reminder.NotificationScheduler
 
 private data class StarterQuestOption(
@@ -73,6 +86,25 @@ fun OnBoarderView(navController: NavHostController) {
 
     val viewModel: OnboarderViewModel = hiltViewModel()
     val context = LocalContext.current
+    var isDefaultLauncher by remember { mutableStateOf(isSetToDefaultLauncher(context)) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                isDefaultLauncher = isSetToDefaultLauncher(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(windowInfo.isWindowFocused) {
+        if (windowInfo.isWindowFocused) {
+            isDefaultLauncher = isSetToDefaultLauncher(context)
+        }
+    }
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { _ -> }
@@ -85,6 +117,13 @@ fun OnBoarderView(navController: NavHostController) {
     val selectedStarterIds = remember {
         mutableStateListOf("no-phone-morning", "gratitude-journal")
     }
+    val selectedThemeName = remember { mutableStateOf("Paper Light") }
+    val isUnderConsentAge = remember { mutableStateOf<Boolean?>(null) }
+    val supervisedModeEnabled = remember { mutableStateOf(false) }
+    val supervisionPin = remember { mutableStateOf("") }
+    val supervisionPinConfirm = remember { mutableStateOf("") }
+    val supervisionPinError = remember { mutableStateOf<String?>(null) }
+    val safetyPageNextEnabled = remember { mutableStateOf(true) }
 
     val onboardingPages = listOf(
         // Step 1: Offline-First Welcome & Distracting Apps
@@ -93,8 +132,9 @@ fun OnBoarderView(navController: NavHostController) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .safeDrawingPadding()
-                        .padding(AmniTokens.ScreenHorizontalPadding),
+                        .statusBarsPadding()
+                        .padding(horizontal = AmniTokens.ScreenHorizontalPadding)
+                        .padding(top = AmniTokens.ScreenHorizontalPadding),
                     verticalArrangement = Arrangement.spacedBy(AmniTokens.SectionSpacing)
                 ) {
                     Text(
@@ -107,7 +147,90 @@ fun OnBoarderView(navController: NavHostController) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    SelectApps()
+                    SelectApps(
+                        showHeader = false,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                }
+            }
+        ),
+        // Step 2: Choose Light or Dark Theme Pack
+        OnboardingContent.CustomPage(
+            content = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .padding(horizontal = AmniTokens.ScreenHorizontalPadding)
+                        .padding(top = AmniTokens.ScreenHorizontalPadding),
+                    verticalArrangement = Arrangement.spacedBy(AmniTokens.SectionSpacing)
+                ) {
+                    Text(
+                        text = "Choose Your Look",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Pick your starting theme pack. You can customize layouts, widgets, and colors anytime in Customize.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val options = listOf(
+                        Triple(
+                            "Paper Light",
+                            "Light (Default)",
+                            "Light Split layout, Heat Map widget, Minimal Pill icons, Paper Grain backdrop"
+                        ),
+                        Triple(
+                            "Obsidian Bento",
+                            "Dark",
+                            "Bento Top layout, Bento Heatmap Card, Vibrant Accent icons, Bento Dark backdrop"
+                        )
+                    )
+                    options.forEach { (themeKey, title, subtitle) ->
+                        val isSelected = selectedThemeName.value == themeKey
+                        AmniSectionCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selectedThemeName.value = themeKey
+                                    viewModel.applyThemeBundle(themeKey)
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "$title — $themeKey",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = if (isSelected) "Selected" else "Select",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
             }
         ),
@@ -242,7 +365,158 @@ fun OnBoarderView(navController: NavHostController) {
                 }
             }
         ),
-        // Step 4: Ready & Optional Default Launcher
+        // Step 4: Age Group & Optional Supervision Defaults
+        OnboardingContent.CustomPage(
+            isNextEnabled = safetyPageNextEnabled,
+            onNextPressed = {
+                val underAge = isUnderConsentAge.value ?: false
+                if (supervisedModeEnabled.value) {
+                    val pin = supervisionPin.value.trim()
+                    if (pin.length != 6 || !pin.all { it.isDigit() }) {
+                        supervisionPinError.value = "Enter a 6-digit Supervision PIN"
+                        return@CustomPage false
+                    }
+                    if (pin != supervisionPinConfirm.value.trim()) {
+                        supervisionPinError.value = "PIN confirmation does not match"
+                        return@CustomPage false
+                    }
+                }
+                supervisionPinError.value = null
+                val store = SupervisionManager.store(context)
+                store.recordAgeGate(isUnderConsentAge = underAge)
+                store.setAllowUsernameInvites(false)
+                if (supervisedModeEnabled.value) {
+                    store.setSupervised(true, newPin = supervisionPin.value.trim())
+                } else if (!underAge) {
+                    store.setSupervised(false)
+                }
+                true
+            },
+            content = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(AmniTokens.ScreenHorizontalPadding),
+                    verticalArrangement = Arrangement.spacedBy(AmniTokens.SectionSpacing)
+                ) {
+                    Text(
+                        text = "Safety & Privacy Defaults",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "AmniQuest works 100% offline by default. Select an age group to apply the right privacy protections.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    AmniSectionCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Age Group (Optional)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = isUnderConsentAge.value == false,
+                                    onClick = { isUnderConsentAge.value = false },
+                                    label = { Text("16 or older") }
+                                )
+                                FilterChip(
+                                    selected = isUnderConsentAge.value == true,
+                                    onClick = {
+                                        isUnderConsentAge.value = true
+                                        supervisedModeEnabled.value = true
+                                    },
+                                    label = { Text("Under 16 (Offline Lock)") }
+                                )
+                            }
+                            if (isUnderConsentAge.value == true) {
+                                Text(
+                                    text = "Under-16 mode keeps all quests, stats, and reflections 100% offline with cloud community features disabled.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                    AmniSectionCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        text = "Supervised Mode",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Lock cloud community access and username invites behind a parent PIN.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = supervisedModeEnabled.value,
+                                    onCheckedChange = { checked ->
+                                        supervisedModeEnabled.value = checked
+                                        supervisionPinError.value = null
+                                    }
+                                )
+                            }
+                            if (supervisedModeEnabled.value) {
+                                OutlinedTextField(
+                                    value = supervisionPin.value,
+                                    onValueChange = { raw ->
+                                        supervisionPin.value = raw.filter { it.isDigit() }.take(6)
+                                        supervisionPinError.value = null
+                                    },
+                                    label = { Text("6-Digit Supervision PIN") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = supervisionPinConfirm.value,
+                                    onValueChange = { raw ->
+                                        supervisionPinConfirm.value = raw.filter { it.isDigit() }.take(6)
+                                        supervisionPinError.value = null
+                                    },
+                                    label = { Text("Confirm 6-Digit PIN") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                supervisionPinError.value?.let { err ->
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        ),
+        // Step 5: Ready & Optional Default Launcher
         OnboardingContent.CustomPage(
             content = {
                 Column(
@@ -269,7 +543,7 @@ fun OnBoarderView(navController: NavHostController) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(24.dp))
-                    if (!isSetToDefaultLauncher(context)) {
+                    if (!isDefaultLauncher) {
                         AmniPrimaryButton(
                             text = "Set as Default Launcher (Optional)",
                             icon = Icons.Default.CheckCircle,
@@ -286,6 +560,7 @@ fun OnBoarderView(navController: NavHostController) {
         OnBoarderView(
             viewModel,
             onFinishOnboarding = {
+                viewModel.applyThemeBundle(selectedThemeName.value)
                 viewModel.seedStarterQuests(selectedStarterIds.toSet())
                 try {
                     startForegroundService(context, Intent(context, AppBlockerService::class.java))

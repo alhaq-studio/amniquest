@@ -52,9 +52,9 @@ val themes: Map<String, BaseTheme> = mapOf(
 
 fun resolveEquippedTheme(context: Context): BaseTheme {
     val raw = context.getSharedPreferences("user_info", Context.MODE_PRIVATE)
-        .getString("user_info", null) ?: return PitchBlackTheme()
+        .getString("user_info", null) ?: return PaperLightTheme()
     val info = runCatching { json.decodeFromString<UserInfo>(raw) }.getOrNull()
-    return themes[info?.customization_info?.equippedTheme] ?: PitchBlackTheme()
+    return themes[info?.customization_info?.equippedTheme] ?: PaperLightTheme()
 }
 
 const val HOME_WIDGET_PRICE = 30
@@ -140,7 +140,7 @@ val themeBundles: Map<String, ThemeBundleSpec> = mapOf(
     "Paper Light" to ThemeBundleSpec(
         homeLayout = "Light Split",
         background = "Paper Grain",
-        widget = "Weekly Habit Bar",
+        widget = "Heat Map",
         clockStyle = "Light",
         clockSizeSp = 44f,
         textFont = "Minimal Sans",

@@ -3,6 +3,7 @@ package com.alhaq.amniquest.app.screens.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -197,6 +199,11 @@ fun DotMatrixHeatmapWidget(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                }
+            }
             .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -208,7 +215,7 @@ fun DotMatrixHeatmapWidget(
                 rowLabels.forEach { label ->
                     Box(
                         modifier = Modifier
-                            .width(26.dp)
+                            .width(30.dp)
                             .height(12.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
@@ -278,7 +285,11 @@ fun CompactVerticalHeatmapWidget(
     var selectedDay by remember { mutableStateOf<DailyQuestInfo?>(null) }
 
     Surface(
-        modifier = modifier,
+        modifier = modifier.pointerInput(Unit) {
+            detectHorizontalDragGestures { change, _ ->
+                change.consume()
+            }
+        },
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
@@ -294,7 +305,7 @@ fun CompactVerticalHeatmapWidget(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(26.dp)
+                            .width(30.dp)
                             .height(12.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
@@ -366,7 +377,13 @@ fun BentoHeatmapCardWidget(
     }
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                }
+            },
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
@@ -476,10 +493,11 @@ private fun HeatDot(
     onClick: () -> Unit = {}
 ) {
     val color = when {
-        count >= 3 -> MaterialTheme.colorScheme.onSurface
-        count == 2 -> accent
-        count == 1 -> accent.copy(alpha = 0.55f)
-        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+        count >= 4 -> accent
+        count == 3 -> accent.copy(alpha = 0.82f)
+        count == 2 -> accent.copy(alpha = 0.58f)
+        count == 1 -> accent.copy(alpha = 0.30f)
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     }
     Box(
         modifier = Modifier
@@ -510,25 +528,31 @@ private fun HeatmapLegendRow(
             modifier = Modifier
                 .size(6.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
         )
         Box(
             modifier = Modifier
                 .size(6.dp)
                 .clip(CircleShape)
-                .background(accent.copy(alpha = 0.55f))
+                .background(accent.copy(alpha = 0.30f))
+        )
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.58f))
+        )
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.82f))
         )
         Box(
             modifier = Modifier
                 .size(6.dp)
                 .clip(CircleShape)
                 .background(accent)
-        )
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.onSurface)
         )
         Text(
             text = "More",

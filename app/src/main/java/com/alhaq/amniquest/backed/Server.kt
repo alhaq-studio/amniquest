@@ -6,13 +6,16 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.annotation.RequiresPermission
+import androidx.work.Constraints
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.alhaq.amniquest.core.workers.CommunitySyncWorker
 import com.alhaq.amniquest.core.workers.ProfileSyncWorker
 import com.alhaq.amniquest.core.workers.QuestSyncWorker
 import com.alhaq.amniquest.core.workers.StatsSyncWorker
@@ -137,5 +140,33 @@ fun triggerQuestSync(
             .enqueueUniqueWork("quest_sync", policy, workRequest)
     } catch (e: Exception) {
         Log.e("Sync", "Error starting quest sync: ${e.message}", e)
+    }
+}
+
+fun triggerCommunitySync(context: Context) {
+    try {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val workRequest = OneTimeWorkRequestBuilder<CommunitySyncWorker>()
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork("community_checkin_sync", ExistingWorkPolicy.APPEND_OR_REPLACE, workRequest)
+    } catch (e: Exception) {
+        Log.e("Sync", "Error starting community sync: ${e.message}", e)
+    }
+}
+
+fun cancelAllCloudSyncWork(context: Context) {
+    runCatching {
+        val wm = WorkManager.getInstance(context)
+        wm.cancelUniqueWork("profile_sync")
+        wm.cancelUniqueWork("stat_sync")
+        wm.cancelUniqueWork("quest_sync")
+        wm.cancelUniqueWork("community_checkin_sync")
+    }.onFailure { err ->
+        Log.w("Sync", "Failed to cancel cloud sync work: ${err.message}")
     }
 }

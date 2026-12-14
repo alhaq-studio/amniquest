@@ -298,27 +298,7 @@ fun StatsHubScreen(
     }
 
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                var dragX = 0f
-                var dragY = 0f
-                var handled = false
-                detectDragGestures(
-                    onDragStart = { dragX = 0f; dragY = 0f; handled = false },
-                    onDragEnd = { dragX = 0f; dragY = 0f; handled = false },
-                    onDragCancel = { dragX = 0f; dragY = 0f; handled = false },
-                    onDrag = { change, amount ->
-                        dragX += amount.x
-                        dragY += amount.y
-                        if (!handled && abs(dragX) > abs(dragY) && dragX < -28f) {
-                            handled = true
-                            change.consume()
-                            navigateBackHome()
-                        }
-                    }
-                )
-            },
+        modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             AmniTopBar(

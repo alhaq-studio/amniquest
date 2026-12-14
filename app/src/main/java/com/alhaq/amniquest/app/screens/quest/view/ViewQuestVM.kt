@@ -6,10 +6,13 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import com.alhaq.amniquest.app.screens.game.rewardUserForQuestCompl
+import com.alhaq.amniquest.backed.repositories.CommunityRepositoryEntryPoint
 import com.alhaq.amniquest.backed.repositories.QuestRepository
 import com.alhaq.amniquest.backed.repositories.StatsRepository
 import com.alhaq.amniquest.backed.repositories.UserRepository
+import com.alhaq.amniquest.backed.triggerCommunitySync
 import com.alhaq.amniquest.core.utils.managers.QuestHelper
+import dagger.hilt.android.EntryPointAccessors
 import com.alhaq.amniquest.data.CommonQuestInfo
 import com.alhaq.amniquest.data.StatsInfo
 import com.alhaq.amniquest.core.core.utils.getCurrentDate
@@ -75,7 +78,24 @@ open class ViewQuestVM(
                     skipReason = skipReason
                 )
             )
-
+            runCatching {
+                val appCtx = getApplication<Application>()
+                val communityRepo = EntryPointAccessors.fromApplication(
+                    appCtx,
+                    CommunityRepositoryEntryPoint::class.java
+                ).communityRepository()
+                val queued = communityRepo.enqueueCheckinsForQuest(
+                    context = appCtx,
+                    questId = commonQuestInfo.id,
+                    fallbackLabel = commonQuestInfo.title,
+                    status = if (isSkipped) "skipped" else "completed",
+                    streak = userRepository.userInfo.streak.currentStreak,
+                    checkinDate = commonQuestInfo.last_completed_on
+                )
+                if (queued > 0) {
+                    triggerCommunitySync(appCtx)
+                }
+            }
         }
     }
     fun useItem(inventoryItem: InventoryItem,onUsed:()->Unit){

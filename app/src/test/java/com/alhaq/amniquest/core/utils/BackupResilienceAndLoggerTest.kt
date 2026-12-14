@@ -7,13 +7,17 @@ import com.alhaq.amniquest.data.CustomizationInfo
 import com.alhaq.amniquest.data.DayOfWeek
 import com.alhaq.amniquest.data.SkipReason
 import com.alhaq.amniquest.data.UserInfo
+import com.alhaq.amniquest.testutil.FakeApplication
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.nio.file.Files
 
 class BackupResilienceAndLoggerTest {
 
@@ -279,5 +283,39 @@ class BackupResilienceAndLoggerTest {
         assertTrue(truncatedReport.contains("[Truncated older entries to fit clipboard]"))
         assertTrue(truncatedReport.contains("[Tag899]"))
         assertTrue(truncatedReport.length < 34_000)
+    }
+
+    @Test
+    fun diagnosticLogger_redactsJwtsAndTracksUnreviewedCrashState() {
+        val sampleJwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyMSJ9.abcDEF1234567890"
+        val sanitized = AppDiagnosticLogger.sanitizePii(
+            "User admin@alhaq.uk failed with token $sampleJwt"
+        )
+        assertTrue(sanitized.contains("[REDACTED_EMAIL]"))
+        assertTrue(sanitized.contains("[REDACTED_JWT]"))
+        assertFalse(sanitized.contains("admin@alhaq.uk"))
+        assertFalse(sanitized.contains("abcDEF1234567890"))
+
+        val tempDir = Files.createTempDirectory("crash_flag_test").toFile()
+        val fakeApp = FakeApplication(tempDir)
+        try {
+            assertNull(AppDiagnosticLogger.getUnreviewedCrashSummary(fakeApp))
+
+            AppDiagnosticLogger.recordUnreviewedCrash(
+                fakeApp,
+                IllegalStateException("Crash for tester@alhaq.uk jwt=$sampleJwt")
+            )
+            val recorded = AppDiagnosticLogger.getUnreviewedCrashSummary(fakeApp)
+            assertNotNull(recorded)
+            assertTrue(recorded!!.summary.contains("[REDACTED_EMAIL]"))
+            assertTrue(recorded.summary.contains("[REDACTED_JWT]"))
+            assertFalse(recorded.summary.contains("tester@alhaq.uk"))
+            assertFalse(recorded.summary.contains("abcDEF1234567890"))
+
+            AppDiagnosticLogger.clearUnreviewedCrash(fakeApp)
+            assertNull(AppDiagnosticLogger.getUnreviewedCrashSummary(fakeApp))
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

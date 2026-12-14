@@ -36,7 +36,7 @@ import com.alhaq.amniquest.backend.TaskValidationClient
 import com.alhaq.amniquest.core.Supabase
 import com.alhaq.amniquest.core.utils.AiMismatchReport
 import com.alhaq.amniquest.core.utils.FP16_MODEL_ID
-import com.alhaq.amniquest.core.utils.LocalGeminiNanoValidator
+import com.alhaq.amniquest.core.utils.GeminiNanoValidator
 import com.alhaq.amniquest.core.utils.MINIMUM_ZERO_SHOT_THRESHOLD
 import com.alhaq.amniquest.core.utils.evaluateZeroShotFeatures
 import com.alhaq.amniquest.core.utils.extractLogitsFloatArray
@@ -76,6 +76,7 @@ class AiSnapQuestViewVM @Inject constructor(
     userRepository: UserRepository,
     statsRepository: StatsRepository,
     private val context: Application,
+    private val localNano: GeminiNanoValidator,
 ) : ViewQuestVM(
     questRepository, userRepository, statsRepository, context,
 ) {
@@ -102,8 +103,6 @@ class AiSnapQuestViewVM @Inject constructor(
 
     private var modelId: String? = null
     private var isOnlineInferencing = false
-
-    private val localNano = LocalGeminiNanoValidator(context)
 
     init {
         viewModelScope.launch(Dispatchers.IO) {

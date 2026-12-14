@@ -24,12 +24,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -40,9 +43,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.ColorFilter
@@ -74,14 +88,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import com.alhaq.amniquest.R
+import com.alhaq.amniquest.app.navigation.RootRoute
 import com.alhaq.amniquest.auth.UsernameValidator
 import com.alhaq.amniquest.backed.repositories.ProfileAvatarManager
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.backed.triggerProfileSync
 import com.alhaq.amniquest.core.Supabase
 import com.alhaq.amniquest.core.core.utils.AppDiagnosticLogger
+import com.alhaq.amniquest.core.utils.PinVerifyResult
+import com.alhaq.amniquest.core.utils.SupervisionManager
+import com.alhaq.amniquest.core.utils.SupervisionState
 import com.alhaq.amniquest.data.UserInfo
 import java.io.File
 import java.util.Base64
@@ -133,8 +152,138 @@ class SetupProfileViewModel @Inject constructor(
     private val _usernameAvailability = MutableStateFlow<UsernameAvailability>(UsernameAvailability.Idle)
     val usernameAvailability: StateFlow<UsernameAvailability> = _usernameAvailability.asStateFlow()
 
+    private val _supervisionState = MutableStateFlow(SupervisionManager.getState(appContext))
+    val supervisionState: StateFlow<SupervisionState> = _supervisionState.asStateFlow()
+
+    private val _pinFeedback = MutableStateFlow<String?>(null)
+    val pinFeedback: StateFlow<String?> = _pinFeedback.asStateFlow()
+
+    private val _isEditing = MutableStateFlow(false)
+    val isEditing: StateFlow<Boolean> = _isEditing.asStateFlow()
+
+    private val _email = MutableStateFlow("")
+    val email: StateFlow<String> = _email.asStateFlow()
+
+    private val _hasPassword = MutableStateFlow(false)
+    val hasPassword: StateFlow<Boolean> = _hasPassword.asStateFlow()
+
+    private val _canChangeUsername = MutableStateFlow(true)
+    val canChangeUsername: StateFlow<Boolean> = _canChangeUsername.asStateFlow()
+
+    private val _usernameDaysRemaining = MutableStateFlow(0)
+    val usernameDaysRemaining: StateFlow<Int> = _usernameDaysRemaining.asStateFlow()
+
+    private val _usernameNextChangeLabel = MutableStateFlow<String?>(null)
+    val usernameNextChangeLabel: StateFlow<String?> = _usernameNextChangeLabel.asStateFlow()
+
     private var availabilityJob: Job? = null
     private var initialLoadedUsername: String = ""
+
+    fun setEditing(editing: Boolean) {
+        if (!editing) {
+            availabilityJob?.cancel()
+            _name.value = userRepository.userInfo.full_name
+            _username.value = initialLoadedUsername.ifBlank { userRepository.userInfo.username }
+            _profileUri.value = null
+            _usernameAvailability.value = UsernameAvailability.Idle
+            _errorMessage.value = null
+        } else {
+            _isProfileSetupDone.value = false
+            _statusMessage.value = null
+            _errorMessage.value = null
+        }
+        _isEditing.value = editing
+    }
+
+    private suspend fun refreshSecurityStatusInternal() {
+        if (userRepository.userInfo.isAnonymous) {
+            _email.value = ""
+            _hasPassword.value = false
+            _canChangeUsername.value = true
+            _usernameDaysRemaining.value = 0
+            _usernameNextChangeLabel.value = null
+            return
+        }
+        val sessionEmail = Supabase.supabase.auth.currentUserOrNull()?.email.orEmpty()
+        if (sessionEmail.isNotBlank()) {
+            _email.value = sessionEmail
+        }
+        runCatching {
+            val res = Supabase.supabase.postgrest
+                .rpc("get_account_security_status")
+                .decodeAs<JsonObject>()
+            if (res["ok"]?.jsonPrimitive?.booleanOrNull == true) {
+                val rpcEmail = res["email"]?.jsonPrimitive?.content.orEmpty()
+                if (rpcEmail.isNotBlank()) _email.value = rpcEmail
+                _hasPassword.value = res["has_password"]?.jsonPrimitive?.booleanOrNull == true
+                _canChangeUsername.value = res["can_change_username"]?.jsonPrimitive?.booleanOrNull != false
+                _usernameDaysRemaining.value = res["username_days_remaining"]?.jsonPrimitive?.intOrNull ?: 0
+                val nextIso = res["username_next_change_at"]?.jsonPrimitive?.content
+                _usernameNextChangeLabel.value = nextIso?.takeIf { it.isNotBlank() && it != "null" }?.let { raw ->
+                    runCatching {
+                        val dt = java.time.OffsetDateTime.parse(raw)
+                        dt.format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy"))
+                    }.getOrNull()
+                }
+            }
+        }
+    }
+
+    fun refreshSupervisionState() {
+        _supervisionState.value = SupervisionManager.getState(appContext)
+    }
+
+    fun setAllowUsernameInvites(allowed: Boolean) {
+        SupervisionManager.store(appContext).setAllowUsernameInvites(allowed)
+        refreshSupervisionState()
+    }
+
+    fun enableSupervisedWithPin(pin: String): Boolean {
+        val clean = pin.trim()
+        if (clean.length != 6 || !clean.all { it.isDigit() }) {
+            _pinFeedback.value = "PIN must be 6 digits."
+            return false
+        }
+        SupervisionManager.store(appContext).setSupervised(true, newPin = clean)
+        _pinFeedback.value = null
+        refreshSupervisionState()
+        return true
+    }
+
+    fun unlockAndDisableSupervised(pin: String): Boolean {
+        val store = SupervisionManager.store(appContext)
+        return when (val res = store.verifyPin(pin)) {
+            PinVerifyResult.Verified -> {
+                if (store.getState().isUnderConsentAge) {
+                    _pinFeedback.value = "Account is locked under consent age (offline mode)."
+                    false
+                } else {
+                    store.setSupervised(false)
+                    _pinFeedback.value = null
+                    refreshSupervisionState()
+                    true
+                }
+            }
+            is PinVerifyResult.InvalidPin -> {
+                _pinFeedback.value = "Incorrect PIN (${res.remainingAttempts} attempt(s) left)."
+                false
+            }
+            is PinVerifyResult.LockedOut -> {
+                _pinFeedback.value = "Locked out. Try again in ${res.remainingSeconds}s."
+                false
+            }
+            PinVerifyResult.NotConfigured -> {
+                store.setSupervised(false)
+                _pinFeedback.value = null
+                refreshSupervisionState()
+                true
+            }
+        }
+    }
+
+    fun clearPinFeedback() {
+        _pinFeedback.value = null
+    }
 
     suspend fun initializeProfile() {
         viewModelScope.launch {
@@ -212,6 +361,7 @@ class SetupProfileViewModel @Inject constructor(
                     appContext
                 )
             } finally {
+                refreshSecurityStatusInternal()
                 _isLoading.value = false
             }
         }
@@ -224,6 +374,7 @@ class SetupProfileViewModel @Inject constructor(
     }
 
     fun updateUsername(username: String) {
+        if (!_isEditing.value || !_canChangeUsername.value) return
         val filtered = username.filter { ch -> ch.isLetterOrDigit() || ch == '_' }.take(24).lowercase()
         _username.value = filtered
         _errorMessage.value = null
@@ -379,11 +530,22 @@ class SetupProfileViewModel @Inject constructor(
 
                 Log.d("SetupProfile", "Syncing profile for $userId")
                 Supabase.supabase.postgrest["profiles"].upsert(updatedProfile)
+                val sup = SupervisionManager.getState(context)
+                runCatching {
+                    Supabase.supabase.postgrest["profiles"].update({
+                        set("allow_username_invites", sup.allowUsernameInvites)
+                        set("is_supervised", sup.isSupervised)
+                    }) {
+                        filter { eq("id", userId) }
+                    }
+                }
                 userRepository.setUserInfoFromRemote(updatedProfile)
                 initialLoadedUsername = normalizedUsername
                 _usernameAvailability.value = UsernameAvailability.Idle
+                refreshSecurityStatusInternal()
                 _statusMessage.value = "Profile saved and synced."
                 _isLoading.value = false
+                _isEditing.value = false
                 _isProfileSetupDone.value = true
             } catch (e: Exception) {
                 AppDiagnosticLogger.logError("SetupProfile", "Profile sync failed; kept local save", e, context)
@@ -391,6 +553,7 @@ class SetupProfileViewModel @Inject constructor(
                 initialLoadedUsername = normalizedUsername
                 _statusMessage.value = "Saved locally. ${ProfileAvatarManager.sanitizeProfileError(e)}"
                 _isLoading.value = false
+                _isEditing.value = false
                 _isProfileSetupDone.value = true
             }
         }
@@ -415,6 +578,17 @@ fun SetupProfileScreen(
     val avatarVersion by viewModel.avatarVersion.collectAsState()
     val profileUrl by viewModel.profileUrl.collectAsState()
     val usernameAvailability by viewModel.usernameAvailability.collectAsState()
+    val supervisionState by viewModel.supervisionState.collectAsState()
+    val pinFeedback by viewModel.pinFeedback.collectAsState()
+    val isEditing by viewModel.isEditing.collectAsState()
+    val email by viewModel.email.collectAsState()
+    val hasPassword by viewModel.hasPassword.collectAsState()
+    val canChangeUsername by viewModel.canChangeUsername.collectAsState()
+    val usernameDaysRemaining by viewModel.usernameDaysRemaining.collectAsState()
+    val usernameNextChangeLabel by viewModel.usernameNextChangeLabel.collectAsState()
+    val showPinSetupDialog = remember { mutableStateOf(false) }
+    val showPinUnlockDialog = remember { mutableStateOf(false) }
+    val pinDialogInput = remember { mutableStateOf("") }
 
     val focusManager = LocalFocusManager.current
     val scrollState = rememberScrollState()
@@ -443,6 +617,23 @@ fun SetupProfileScreen(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Back"
                             )
+                        }
+                    }
+                },
+                actions = {
+                    if (isEditing) {
+                        TextButton(
+                            enabled = !isLoading,
+                            onClick = { viewModel.setEditing(false) }
+                        ) {
+                            Text("Cancel")
+                        }
+                    } else {
+                        TextButton(
+                            enabled = !isLoading,
+                            onClick = { viewModel.setEditing(true) }
+                        ) {
+                            Text("Edit")
                         }
                     }
                 }
@@ -484,7 +675,8 @@ fun SetupProfileScreen(
                     modifier = Modifier
                         .size(96.dp)
                         .clip(CircleShape)
-                        .clickable {
+                        .alpha(if (isEditing) 1f else 0.72f)
+                        .clickable(enabled = isEditing) {
                             launcher.launch("image/*")
                         },
                     colorFilter = if (!hasCustomAvatar)
@@ -497,7 +689,11 @@ fun SetupProfileScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Tap to change photo (max 512x512, 512 KB)",
+                    text = if (isEditing) {
+                        "Tap photo to change (max 512x512, 512 KB)"
+                    } else {
+                        "Tap Edit above to modify profile details"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -508,6 +704,7 @@ fun SetupProfileScreen(
                     value = name,
                     onValueChange = viewModel::updateName,
                     label = { Text("Full Name") },
+                    enabled = isEditing,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(
@@ -526,15 +723,23 @@ fun SetupProfileScreen(
                     onValueChange = viewModel::updateUsername,
                     label = { Text("Username") },
                     prefix = { Text("@") },
+                    enabled = isEditing && canChangeUsername,
                     singleLine = true,
-                    isError = usernameAvailability is UsernameAvailability.Taken || usernameAvailability is UsernameAvailability.Invalid,
+                    isError = isEditing && (usernameAvailability is UsernameAvailability.Taken || usernameAvailability is UsernameAvailability.Invalid),
                     supportingText = {
-                        when (val status = usernameAvailability) {
-                            UsernameAvailability.Idle -> Text("3-24 characters (letters, numbers, underscores)")
-                            UsernameAvailability.Checking -> Text("Checking availability...")
-                            UsernameAvailability.Available -> Text("Username is available", color = MaterialTheme.colorScheme.primary)
-                            UsernameAvailability.Taken -> Text("Username is already taken", color = MaterialTheme.colorScheme.error)
-                            is UsernameAvailability.Invalid -> Text(status.reason, color = MaterialTheme.colorScheme.error)
+                        when {
+                            !canChangeUsername -> {
+                                val nextDate = usernameNextChangeLabel?.let { " (available $it)" }.orEmpty()
+                                Text("Username locked for $usernameDaysRemaining more day(s)$nextDate.")
+                            }
+                            !isEditing -> Text("Username can only be changed once every 30 days.")
+                            else -> when (val status = usernameAvailability) {
+                                UsernameAvailability.Idle -> Text("3-24 characters (letters, numbers, underscores)")
+                                UsernameAvailability.Checking -> Text("Checking availability...")
+                                UsernameAvailability.Available -> Text("Username is available", color = MaterialTheme.colorScheme.primary)
+                                UsernameAvailability.Taken -> Text("Username is already taken", color = MaterialTheme.colorScheme.error)
+                                is UsernameAvailability.Invalid -> Text(status.reason, color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -547,9 +752,186 @@ fun SetupProfileScreen(
                     )
                 )
 
+                if (!viewModel.userRepository.userInfo.isAnonymous) {
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    OutlinedTextField(
+                        value = email.ifBlank { "Signed-in account" },
+                        onValueChange = {},
+                        label = { Text("Account Email") },
+                        leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                        enabled = false,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedButton(
+                        onClick = { navController?.navigate(RootRoute.LoginDetails.route) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            if (hasPassword) "Account & Login Details (Email & Password)"
+                            else "Account & Login Details (Set Password First)"
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Accountability & Safety Privacy",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Allow @username Invites",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = if (supervisionState.isCloudCommunityBlocked) {
+                                        "Disabled automatically while Supervised or Under-16 mode is active."
+                                    } else {
+                                        "Off by default. Allow existing partners to invite you by @username."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = supervisionState.allowUsernameInvites,
+                                enabled = isEditing && !supervisionState.isCloudCommunityBlocked,
+                                onCheckedChange = viewModel::setAllowUsernameInvites
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Supervised Mode",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = if (supervisionState.isSupervised) {
+                                        "Active: Cloud Community Hub and discovery stay locked behind Supervision PIN."
+                                    } else {
+                                        "Require a 6-digit parent PIN to unlock cloud Community Hub features."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = supervisionState.isSupervised,
+                                onCheckedChange = { enable ->
+                                    pinDialogInput.value = ""
+                                    viewModel.clearPinFeedback()
+                                    if (enable) {
+                                        showPinSetupDialog.value = true
+                                    } else {
+                                        showPinUnlockDialog.value = true
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (showPinSetupDialog.value) {
+                    AlertDialog(
+                        onDismissRequest = { showPinSetupDialog.value = false },
+                        title = { Text("Enable Supervised Mode") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Set a 6-digit Supervision PIN to lock cloud Community Hub access.")
+                                OutlinedTextField(
+                                    value = pinDialogInput.value,
+                                    onValueChange = { pinDialogInput.value = it.filter { c -> c.isDigit() }.take(6) },
+                                    label = { Text("6-Digit PIN") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                pinFeedback?.let { msg ->
+                                    Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                if (viewModel.enableSupervisedWithPin(pinDialogInput.value)) {
+                                    showPinSetupDialog.value = false
+                                }
+                            }) { Text("Enable") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showPinSetupDialog.value = false }) { Text("Cancel") }
+                        }
+                    )
+                }
+
+                if (showPinUnlockDialog.value) {
+                    AlertDialog(
+                        onDismissRequest = { showPinUnlockDialog.value = false },
+                        title = { Text("Verify Supervision PIN") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Enter your 6-digit Supervision PIN to turn off Supervised Mode.")
+                                OutlinedTextField(
+                                    value = pinDialogInput.value,
+                                    onValueChange = { pinDialogInput.value = it.filter { c -> c.isDigit() }.take(6) },
+                                    label = { Text("6-Digit PIN") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                pinFeedback?.let { msg ->
+                                    Text(msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                if (viewModel.unlockAndDisableSupervised(pinDialogInput.value)) {
+                                    showPinUnlockDialog.value = false
+                                }
+                            }) { Text("Unlock") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showPinUnlockDialog.value = false }) { Text("Cancel") }
+                        }
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(24.dp))
 
-                if (!isProfileSetupDone) {
+                if (isEditing) {
                     Button(
                         onClick = { viewModel.updateProfile(context) },
                         modifier = Modifier.fillMaxWidth(),
@@ -561,10 +943,10 @@ fun SetupProfileScreen(
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                         } else {
-                            Text("Update Profile")
+                            Text("Save Profile")
                         }
                     }
-                } else {
+                } else if (isProfileSetupDone && statusMessage != null) {
                     Text(statusMessage ?: "Profile saved!")
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(

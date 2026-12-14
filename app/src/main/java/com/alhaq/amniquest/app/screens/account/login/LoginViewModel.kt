@@ -12,6 +12,7 @@ import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.providers.builtin.OTP
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -46,6 +47,8 @@ class LoginViewModel @Inject constructor(
     val forgetPasswordStep = MutableStateFlow(ForgotPasswordStep.FORM)
     val authStep =  mutableStateOf(AuthStep.SIGNUP)
     val otpCode = MutableStateFlow("")
+    val isEmailOtpMode = MutableStateFlow(false)
+    val emailOtpSent = MutableStateFlow(false)
     val newPassword = MutableStateFlow("")
     val confirmNewPassword = MutableStateFlow("")
 
@@ -311,18 +314,99 @@ class LoginViewModel @Inject constructor(
                     token = code
                 )
                 Supabase.supabase.auth.updateUser {
-                    password = np
+                    this.password = np
+                }
+                val userId = Supabase.supabase.auth.currentUserOrNull()?.id.orEmpty()
+                if (userId.isNotBlank()) {
+                    userRepository.onAuthenticationSuccess(userId, e)
                 }
                 withContext(Dispatchers.Main) {
                     otpCode.value = ""
                     newPassword.value = ""
                     confirmNewPassword.value = ""
                     forgetPasswordStep.value = ForgotPasswordStep.FORM
-                    authStep.value = AuthStep.LOGIN
+                    authStep.value = if (userId.isNotBlank()) AuthStep.COMPLETE else AuthStep.LOGIN
                     onSuccess()
                 }
             } catch (ex: Exception) {
                 AppDiagnosticLogger.logError("LoginViewModel", "Recovery OTP reset failed", ex)
+                withContext(Dispatchers.Main) {
+                    errorMessage.value = formatAuthErrorMessage(ex)
+                }
+            } finally {
+                isLoading.value = false
+            }
+        }
+    }
+
+    fun setEmailOtpMode(enabled: Boolean) {
+        isEmailOtpMode.value = enabled
+        emailOtpSent.value = false
+        otpCode.value = ""
+        errorMessage.value = null
+    }
+
+    fun sendEmailLoginOtp() {
+        val e = email.value.trim()
+        if (e.isBlank() || !isEmailValid()) {
+            errorMessage.value = "Please enter a valid email"
+            return
+        }
+        isLoading.value = true
+        errorMessage.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                Supabase.supabase.auth.signInWith(OTP) {
+                    this.email = e
+                }
+                withContext(Dispatchers.Main) {
+                    otpCode.value = ""
+                    emailOtpSent.value = true
+                }
+            } catch (ex: Exception) {
+                AppDiagnosticLogger.logError("LoginViewModel", "Send login OTP failed", ex)
+                withContext(Dispatchers.Main) {
+                    errorMessage.value = formatAuthErrorMessage(ex)
+                }
+            } finally {
+                isLoading.value = false
+            }
+        }
+    }
+
+    fun verifyEmailLoginOtp(onSuccess: () -> Unit = {}) {
+        val e = email.value.trim()
+        val code = otpCode.value.trim()
+        if (code.length != 6) {
+            errorMessage.value = "Please enter the 6-digit verification code"
+            return
+        }
+        isLoading.value = true
+        errorMessage.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                Supabase.supabase.auth.verifyEmailOtp(
+                    type = OtpType.Email.EMAIL,
+                    email = e,
+                    token = code
+                )
+                val userId = Supabase.supabase.auth.currentUserOrNull()?.id ?: ""
+                if (userId.isNotBlank()) {
+                    userRepository.onAuthenticationSuccess(userId, e)
+                    withContext(Dispatchers.Main) {
+                        otpCode.value = ""
+                        isEmailOtpMode.value = false
+                        emailOtpSent.value = false
+                        authStep.value = AuthStep.COMPLETE
+                        onSuccess()
+                    }
+                } else {
+                    withContext(Dispatchers.Main) {
+                        errorMessage.value = "Failed to retrieve user identifier"
+                    }
+                }
+            } catch (ex: Exception) {
+                AppDiagnosticLogger.logError("LoginViewModel", "Email OTP verification failed", ex)
                 withContext(Dispatchers.Main) {
                     errorMessage.value = formatAuthErrorMessage(ex)
                 }

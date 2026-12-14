@@ -7,6 +7,7 @@ import com.alhaq.amniquest.backed.repositories.StatsRepository
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.backend.TaskValidationClient
 import com.alhaq.amniquest.core.utils.FP16_MODEL_ID
+import com.alhaq.amniquest.core.utils.NoOpGeminiNanoValidator
 import com.alhaq.amniquest.data.BaseIntegrationId
 import com.alhaq.amniquest.data.CommonQuestInfo
 import com.alhaq.amniquest.data.EvaluationStep
@@ -67,7 +68,7 @@ class AiSnapQuestViewVMTest {
     }
 
     private fun createVm(): AiSnapQuestViewVM =
-        AiSnapQuestViewVM(questRepo, userRepo, statsRepo, app)
+        AiSnapQuestViewVM(questRepo, userRepo, statsRepo, app, NoOpGeminiNanoValidator)
 
     @Test
     fun setCommonQuest_and_setAiSnap_and_resetResults_manageStateCleanly() = runBlocking {

@@ -2,7 +2,9 @@ package com.alhaq.amniquest.core.core.utils.managers
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.AppOpsManager
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -54,13 +56,45 @@ fun openBatteryOptimizationSettings(context: Context) {
     context.startActivity(intent)
 }
 
-fun isSetToDefaultLauncher(context: Context): Boolean{
-    return context.packageManager.resolveActivity(
-        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-        PackageManager.MATCH_DEFAULT_ONLY
-    )?.activityInfo?.packageName == context.packageName
+fun isSetToDefaultLauncher(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val roleManager = context.getSystemService(RoleManager::class.java)
+        if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+            return roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+        }
+    }
+    val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+    val resolveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.packageManager.resolveActivity(
+            homeIntent,
+            PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+        )
+    } else {
+        @Suppress("DEPRECATION")
+        context.packageManager.resolveActivity(
+            homeIntent,
+            PackageManager.MATCH_DEFAULT_ONLY
+        )
+    }
+    return resolveInfo?.activityInfo?.packageName == context.packageName
 }
-fun openDefaultLauncherSettings(context: Context){
-    val intent = Intent(Settings.ACTION_HOME_SETTINGS)
-    context.startActivity(intent)
+
+fun openDefaultLauncherSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
+        if (context !is Activity) {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+    runCatching {
+        context.startActivity(intent)
+    }.onFailure {
+        runCatching {
+            val fallback = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).apply {
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(fallback)
+        }
+    }
 }

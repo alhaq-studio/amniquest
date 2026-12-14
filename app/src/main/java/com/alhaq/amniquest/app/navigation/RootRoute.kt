@@ -33,11 +33,14 @@ sealed class RootRoute(val route: String) {
     data object IntegrationDocs : RootRoute("tutorial/")
     data object DocViewer : RootRoute("docViewer/")
     data object SetupProfile : RootRoute("setupProfile/")
+    data object LoginDetails : RootRoute("login_details/")
     data object ShowSocials : RootRoute("showSocials/")
     data object ShowTutorials : RootRoute("showTutorial/")
     data object ShowScreentimeStats : RootRoute("showScreentime/")
     data object StatsHub : RootRoute("stats_hub/")
+    data object CommunityHub : RootRoute("community_hub/")
     data object DiagnosticLogs : RootRoute("diagnostic_logs/")
+    data object FeedbackHub : RootRoute("feedback_hub/")
     data object SettingsScreen : RootRoute("settings_screen/")
 }
 

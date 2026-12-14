@@ -1,6 +1,7 @@
 package com.alhaq.amniquest.backed.repositories
 
 import android.content.Context
+import com.alhaq.amniquest.app.screens.account.formatAuthRestError
 import com.alhaq.amniquest.auth.AppAccountTaggingHelper
 import com.alhaq.amniquest.auth.GoogleSupabaseAuthHelper
 import com.alhaq.amniquest.auth.UsernameValidator
@@ -251,5 +252,38 @@ class AccountLogoutAndOfflineModeTest {
         assertTrue(UsernameValidator.validate("bad-name") != null)
         assertTrue(UsernameValidator.validate("admin") != null)
         assertTrue(UsernameValidator.validate("AmniQuest") != null)
+    }
+
+    @Test
+    fun signOut_withoutPreFlush_clearsIdentityAndDisablesCloudSync() = runBlocking {
+        app.getSharedPreferences("authtoken", Context.MODE_PRIVATE).edit().putString("key", "user-123").apply()
+        repo.userInfo = UserInfo(
+            id = "user-123",
+            username = "habib",
+            full_name = "Habib Rahman",
+            has_profile = true,
+            isAnonymous = false,
+            needsSync = true
+        )
+        repo.setCloudSyncEnabled(true)
+        repo.saveUserInfo(isSetLastUpdated = false)
+
+        repo.signOut(mode = LogoutMode.CLEAR_SYNCED_ACCOUNT_DATA, flushBeforeSignOut = false)
+
+        assertTrue(repo.userInfo.isAnonymous)
+        assertEquals("", repo.userInfo.id)
+        assertEquals("", repo.userInfo.username)
+        assertFalse(repo.userInfo.has_profile)
+        assertFalse(repo.userInfo.needsSync)
+        assertFalse(repo.isCloudSyncEnabled())
+        assertNull(app.getSharedPreferences("authtoken", Context.MODE_PRIVATE).getString("key", null))
+    }
+
+    @Test
+    fun formatAuthRestError_guidesGoogleAndOtpUsersOnInvalidCredentials() {
+        val msg = formatAuthRestError("invalid_credentials", "Invalid login credentials", null)
+        assertTrue(msg.contains("Email Code (OTP)"))
+        assertTrue(msg.contains("Google"))
+        assertTrue(msg.contains("Forgot password"))
     }
 }

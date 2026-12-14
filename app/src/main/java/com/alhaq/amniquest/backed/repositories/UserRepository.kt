@@ -545,15 +545,20 @@ class UserRepository @Inject constructor(
         sharedPreferences.edit { remove("user_info") }
     }
 
-    suspend fun signOut(mode: LogoutMode = LogoutMode.KEEP_LOCAL_DATA) {
+    suspend fun signOut(
+        mode: LogoutMode = LogoutMode.KEEP_LOCAL_DATA,
+        flushBeforeSignOut: Boolean = true
+    ) {
         if (!userInfo.isAnonymous && Supabase.isInitialized()) {
-            // Best-effort flush of pending syncs before signing out, with a short timeout so offline logout never hangs.
-            runCatching {
-                withTimeoutOrNull(4000L) {
-                    if (isCloudSyncEnabled()) {
-                        triggerProfileSync(context)
-                        triggerQuestSync(context)
-                        triggerStatsSync(context)
+            if (flushBeforeSignOut) {
+                // Best-effort flush of pending syncs before signing out, with a short timeout so offline logout never hangs.
+                runCatching {
+                    withTimeoutOrNull(4000L) {
+                        if (isCloudSyncEnabled()) {
+                            triggerProfileSync(context)
+                            triggerQuestSync(context)
+                            triggerStatsSync(context)
+                        }
                     }
                 }
             }
@@ -566,6 +571,7 @@ class UserRepository @Inject constructor(
             .edit { remove("key") }
         context.getSharedPreferences("supabase_auth_pr", Context.MODE_PRIVATE)
             .edit { clear() }
+        com.alhaq.amniquest.billing.EntitlementRepository.clearCachedPrefs(context)
 
         cloudSyncEnabledState.value = false
         linkedGoogleEmailState.value = ""

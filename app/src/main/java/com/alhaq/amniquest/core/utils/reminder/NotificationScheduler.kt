@@ -67,7 +67,7 @@ class NotificationScheduler(private val context: Context,val questRepository: Qu
             enableLights(true) // Enable LED light for notifications
             lightColor = Color.GREEN // Set the LED light color
             enableVibration(true) // Enable vibration for notifications
-            setSound(soundUri, attributes)
+            setSound(null, null)
         }
         notificationManager.createNotificationChannel(channel)
         Log.d("NotificationScheduler", "Notification channel '$REMINDER_CHANNEL_NAME' created.")

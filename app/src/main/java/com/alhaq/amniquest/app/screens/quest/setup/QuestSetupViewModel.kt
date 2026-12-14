@@ -30,7 +30,13 @@ open class QuestSetupViewModel(
      */
     suspend fun loadQuestUpperData(id:String?, integrationId: BaseIntegrationId, onQuestLoaded:(CommonQuestInfo) -> Unit = {}){
         val quest = loadQuestData(id.toString())
-        questInfoState.value.fromBaseQuest(quest ?: CommonQuestInfo(integration_id = integrationId))
+        val resolved = quest
+            ?: PendingRecommendationDraft.consumeIfMatches(integrationId)?.first
+            ?: CommonQuestInfo(integration_id = integrationId)
+        questInfoState.value.fromBaseQuest(resolved)
+        if (resolved.quest_json.isNotBlank()) {
+            onQuestLoaded(resolved)
+        }
     }
     fun loadQuestUpperData(commonQuestInfo: CommonQuestInfo){
         questInfoState.value.fromBaseQuest(commonQuestInfo)

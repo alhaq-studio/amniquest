@@ -241,6 +241,7 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
 
     var isDoubleTapToSleepEnabled by remember { mutableStateOf(false) }
+    var isDefaultLauncher by remember { mutableStateOf(isSetToDefaultLauncher(context)) }
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context) {
@@ -250,11 +251,19 @@ fun HomeScreen(
                     context,
                     LockScreenService::class.java
                 )
+                isDefaultLauncher = isSetToDefaultLauncher(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
+    LaunchedEffect(windowInfo.isWindowFocused) {
+        if (windowInfo.isWindowFocused) {
+            isDefaultLauncher = isSetToDefaultLauncher(context)
         }
     }
 
@@ -324,9 +333,9 @@ fun HomeScreen(
                 launchSingleTop = true
             }
         }
-        val openStatsHub = {
+        val openCommunityHub = {
             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-            navController?.navigate(RootRoute.StatsHub.route) {
+            navController?.navigate(RootRoute.CommunityHub.route) {
                 launchSingleTop = true
             }
         }
@@ -364,7 +373,7 @@ fun HomeScreen(
                             openWidgetScreen()
                         } else if (accumX > 28f) {
                             triggered = true
-                            openStatsHub()
+                            openCommunityHub()
                         }
                     }
                     return Offset.Zero
@@ -432,10 +441,10 @@ fun HomeScreen(
                                         change.consume()
                                         openWidgetScreen()
                                     } else if (totalDragX > 28f) {
-                                        // Swipe RIGHT (Left Nav) -> Stats Hub
+                                        // Swipe RIGHT (Left Nav) -> Community Hub
                                         gestureHandled = true
                                         change.consume()
-                                        openStatsHub()
+                                        openCommunityHub()
                                     }
                                 }
                             }
@@ -571,7 +580,7 @@ fun HomeScreen(
                 remainingTodayCount = remainingTodayCount,
                 shortcuts = displayShortcuts,
                 sidePanelItems = sidePanelItems,
-                showDefaultLauncherBanner = !isSetToDefaultLauncher(context),
+                showDefaultLauncherBanner = !isDefaultLauncher,
                 swipeIconOffsetDp = swipeIconAnimation,
                 onCoinsClick = { navController?.navigate(RootRoute.Store.route) { launchSingleTop = true } },
                 onStreakClick = { navController?.navigate(RootRoute.ListAllQuest.route) { launchSingleTop = true } },

@@ -2,9 +2,22 @@ package com.alhaq.amniquest.billing
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import com.alhaq.amniquest.backed.repositories.UserRepository
+import com.alhaq.amniquest.core.core.utils.AppDiagnosticLogger
 import com.alhaq.amniquest.core.licensing.LicenseValidator
-import com.android.billingclient.api.*
+import com.android.billingclient.api.AcknowledgePurchaseParams
+import com.android.billingclient.api.BillingClient
+import com.android.billingclient.api.BillingClientStateListener
+import com.android.billingclient.api.BillingFlowParams
+import com.android.billingclient.api.BillingResult
+import com.android.billingclient.api.PendingPurchasesParams
+import com.android.billingclient.api.ProductDetails
+import com.android.billingclient.api.Purchase
+import com.android.billingclient.api.PurchasesUpdatedListener
+import com.android.billingclient.api.QueryProductDetailsParams
+import com.android.billingclient.api.QueryPurchasesParams
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,21 +25,37 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Google Play Billing manager for AmniQuest Cloud & Community recurring subscriptions.
+ * Uses Google Play Billing Library strictly for in-app subscriptions (never links out to Stripe),
+ * while honoring existing Stripe/server entitlements fetched via EntitlementRepository.
+ */
 @Singleton
 class PlayBillingManager @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    private val entitlementRepository: EntitlementRepository
 ) : BillingManager, PurchasesUpdatedListener {
 
     private val scope = CoroutineScope(Dispatchers.IO)
 
-    private val _isSupporter = MutableStateFlow(userRepository.userInfo.customization_info.isSupporter)
+    override val entitlementState: StateFlow<CloudEntitlementState> = entitlementRepository.entitlementState
+    override val supportsExternalStripeManagement: Boolean = false
+
+    private val _isSupporter = MutableStateFlow(
+        userRepository.userInfo.customization_info.isSupporter ||
+            entitlementRepository.entitlementState.value.hasCloudAccess
+    )
     override val isSupporter: StateFlow<Boolean> = _isSupporter.asStateFlow()
 
-    private val _supporterTier = MutableStateFlow(userRepository.userInfo.customization_info.supporterTier)
+    private val _supporterTier = MutableStateFlow(
+        userRepository.userInfo.customization_info.supporterTier
+            ?: entitlementRepository.entitlementState.value.interval
+    )
     override val supporterTier: StateFlow<String?> = _supporterTier.asStateFlow()
 
     private val _isReady = MutableStateFlow(false)
@@ -66,36 +95,16 @@ class PlayBillingManager @Inject constructor(
     }
 
     private fun queryProducts() {
-        val inAppProducts = listOf(
-            QueryProductDetailsParams.Product.newBuilder()
-                .setProductId("amniquest_lifetime_founder")
-                .setProductType(BillingClient.ProductType.INAPP)
-                .build(),
-            QueryProductDetailsParams.Product.newBuilder()
-                .setProductId("amniquest_artisan_pack_1")
-                .setProductType(BillingClient.ProductType.INAPP)
-                .build(),
-            QueryProductDetailsParams.Product.newBuilder()
-                .setProductId("amniquest_artisan_pack_2")
-                .setProductType(BillingClient.ProductType.INAPP)
-                .build()
-        )
-
         val subProducts = listOf(
             QueryProductDetailsParams.Product.newBuilder()
-                .setProductId("amniquest_monthly_supporter")
+                .setProductId(BillingProducts.PLAY_MONTHLY_ID)
                 .setProductType(BillingClient.ProductType.SUBS)
                 .build(),
             QueryProductDetailsParams.Product.newBuilder()
-                .setProductId("amniquest_annual_supporter")
+                .setProductId(BillingProducts.PLAY_YEARLY_ID)
                 .setProductType(BillingClient.ProductType.SUBS)
                 .build()
         )
-
-        val inAppParams = QueryProductDetailsParams.newBuilder().setProductList(inAppProducts).build()
-        billingClient.queryProductDetailsAsync(inAppParams) { _, productDetailsList ->
-            productDetailsList.forEach { productDetailsMap[it.productId] = it }
-        }
 
         val subsParams = QueryProductDetailsParams.newBuilder().setProductList(subProducts).build()
         billingClient.queryProductDetailsAsync(subsParams) { _, productDetailsList ->
@@ -110,32 +119,35 @@ class PlayBillingManager @Inject constructor(
     ) {
         val productDetails = productDetailsMap[productId]
         if (productDetails == null) {
-            onComplete(false, "Product details not loaded. Please try again.")
+            onComplete(false, "Subscription details not loaded yet. Please try again.")
             return
         }
 
-        val productDetailsParamsList = if (productDetails.productType == BillingClient.ProductType.SUBS) {
-            val offerToken = productDetails.subscriptionOfferDetails?.firstOrNull()?.offerToken ?: ""
-            listOf(
-                BillingFlowParams.ProductDetailsParams.newBuilder()
-                    .setProductDetails(productDetails)
-                    .setOfferToken(offerToken)
-                    .build()
-            )
-        } else {
-            listOf(
-                BillingFlowParams.ProductDetailsParams.newBuilder()
-                    .setProductDetails(productDetails)
-                    .build()
-            )
+        val offerToken = productDetails.subscriptionOfferDetails?.firstOrNull()?.offerToken
+        if (offerToken.isNullOrBlank()) {
+            onComplete(false, "Subscription offer unavailable. Please try again later.")
+            return
         }
 
-        val billingFlowParams = BillingFlowParams.newBuilder()
+        val productDetailsParamsList = listOf(
+            BillingFlowParams.ProductDetailsParams.newBuilder()
+                .setProductDetails(productDetails)
+                .setOfferToken(offerToken)
+                .build()
+        )
+
+        val flowBuilder = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(productDetailsParamsList)
-            .build()
+
+        val accountId = userRepository.userInfo.id.takeIf {
+            !userRepository.userInfo.isAnonymous && it.isNotBlank() && it.length <= 64
+        }
+        if (accountId != null) {
+            flowBuilder.setObfuscatedAccountId(accountId)
+        }
 
         pendingPurchaseCallback = onComplete
-        val responseCode = billingClient.launchBillingFlow(activity, billingFlowParams).responseCode
+        val responseCode = billingClient.launchBillingFlow(activity, flowBuilder.build()).responseCode
         if (responseCode != BillingClient.BillingResponseCode.OK) {
             onComplete(false, "Failed to launch Google Play checkout.")
             pendingPurchaseCallback = null
@@ -147,7 +159,7 @@ class PlayBillingManager @Inject constructor(
             for (purchase in purchases) {
                 handlePurchase(purchase)
             }
-            pendingPurchaseCallback?.invoke(true, "Purchase successful!")
+            pendingPurchaseCallback?.invoke(true, "Subscription active!")
         } else if (billingResult.responseCode == BillingClient.BillingResponseCode.USER_CANCELED) {
             pendingPurchaseCallback?.invoke(false, "Purchase cancelled.")
         } else {
@@ -157,21 +169,43 @@ class PlayBillingManager @Inject constructor(
     }
 
     private fun handlePurchase(purchase: Purchase) {
-        if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
-            if (!purchase.isAcknowledged) {
-                val acknowledgePurchaseParams = AcknowledgePurchaseParams.newBuilder()
-                    .setPurchaseToken(purchase.purchaseToken)
-                    .build()
-                billingClient.acknowledgePurchase(acknowledgePurchaseParams) { _ -> }
-            }
+        if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return
 
-            scope.launch {
-                val customInfo = userRepository.userInfo.customization_info
-                customInfo.isSupporter = true
-                customInfo.supporterTier = purchase.products.firstOrNull() ?: "Patron"
-                userRepository.updateUser()
-                _isSupporter.value = true
-                _supporterTier.value = customInfo.supporterTier
+        val matchedProduct = purchase.products.firstOrNull {
+            it == BillingProducts.PLAY_MONTHLY_ID || it == BillingProducts.PLAY_YEARLY_ID
+        } ?: return
+
+        val wasUnacknowledged = !purchase.isAcknowledged
+        if (wasUnacknowledged) {
+            val acknowledgePurchaseParams = AcknowledgePurchaseParams.newBuilder()
+                .setPurchaseToken(purchase.purchaseToken)
+                .build()
+            billingClient.acknowledgePurchase(acknowledgePurchaseParams) { _ -> }
+        }
+
+        scope.launch {
+            entitlementRepository.setLocalPlaySubscriptionActive(true, matchedProduct)
+            _isSupporter.value = true
+            _supporterTier.value = BillingProducts.intervalForProductId(matchedProduct)
+
+            if (!userRepository.userInfo.isAnonymous) {
+                val currentEnt = entitlementRepository.entitlementState.value
+                val needsServerSync = wasUnacknowledged ||
+                    currentEnt.source != "google_play" ||
+                    currentEnt.currentPeriodEnd.isNullOrBlank()
+                if (needsServerSync) {
+                    entitlementRepository.verifyGooglePlayPurchase(
+                        purchaseToken = purchase.purchaseToken,
+                        productId = matchedProduct,
+                        packageName = context.packageName
+                    ).onFailure { err ->
+                        AppDiagnosticLogger.logWarning(
+                            source = "PlayBillingManager",
+                            message = "Play server receipt sync deferred: ${err.message}",
+                            context = context
+                        )
+                    }
+                }
             }
         }
     }
@@ -180,37 +214,88 @@ class PlayBillingManager @Inject constructor(
         licenseKey: String,
         onComplete: (Boolean, String?) -> Unit
     ) {
-        val payload = LicenseValidator.verifyLicense(licenseKey)
-        if (payload != null) {
-            scope.launch {
-                val customInfo = userRepository.userInfo.customization_info
-                customInfo.isSupporter = true
-                customInfo.supporterTier = payload.type
-                customInfo.supporterExpiry = payload.expires
-                customInfo.offlineLicenseKey = licenseKey
-                userRepository.updateUser()
-                _isSupporter.value = true
-                _supporterTier.value = payload.type
-            }
+        val result = entitlementRepository.activateOfflineLicenseKey(licenseKey)
+        result.onSuccess { payload ->
+            _isSupporter.value = true
+            _supporterTier.value = payload.type
             onComplete(true, "Offline License Validated (" + payload.type + ")")
-        } else {
-            onComplete(false, "Invalid or expired cryptographic license key.")
+        }.onFailure {
+            onComplete(false, "Invalid, expired, or wrong-app cryptographic license key.")
         }
     }
 
     override fun refreshPurchases() {
+        val legacyKey = userRepository.userInfo.customization_info.offlineLicenseKey
+        if (!legacyKey.isNullOrBlank()) {
+            val payload = LicenseValidator.verifyLicense(
+                legacyKey,
+                expectedApp = LicenseValidator.APP_AMNIQUEST_CLOUD
+            )
+            if (payload != null) {
+                entitlementRepository.activateOfflineLicenseKey(legacyKey)
+            }
+        }
+
+        scope.launch {
+            val serverState = entitlementRepository.refreshFromServer()
+            if (serverState.hasCloudAccess) {
+                _isSupporter.value = true
+                _supporterTier.value = serverState.interval ?: serverState.source
+            }
+        }
+
         if (!billingClient.isReady) return
 
         billingClient.queryPurchasesAsync(
             QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
         ) { _, purchases ->
-            purchases.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }.forEach { handlePurchase(it) }
+            val activeSubs = purchases.filter {
+                it.purchaseState == Purchase.PurchaseState.PURCHASED &&
+                    it.products.any { sku ->
+                        sku == BillingProducts.PLAY_MONTHLY_ID || sku == BillingProducts.PLAY_YEARLY_ID
+                    }
+            }
+            if (activeSubs.isNotEmpty()) {
+                activeSubs.forEach { handlePurchase(it) }
+            } else {
+                entitlementRepository.setLocalPlaySubscriptionActive(false)
+            }
+        }
+    }
+
+    override suspend fun openSubscriptionManagement(activity: Activity): Result<Unit> {
+        return runCatching {
+            val manageUrl =
+                "https://play.google.com/store/account/subscriptions?sku=${BillingProducts.PLAY_MONTHLY_ID}&package=${context.packageName}"
+            withContext(Dispatchers.Main) {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(manageUrl))
+                activity.startActivity(intent)
+            }
+        }
+    }
+
+    override suspend fun handleActivationDeepLink(uri: Uri): Boolean {
+        if (!uri.scheme.equals("amniquest", ignoreCase = true) ||
+            !uri.host.equals("activate", ignoreCase = true)
+        ) {
+            return false
         }
 
-        billingClient.queryPurchasesAsync(
-            QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()
-        ) { _, purchases ->
-            purchases.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }.forEach { handlePurchase(it) }
+        val key = uri.getQueryParameter("key")?.trim()
+        if (!key.isNullOrBlank()) {
+            val res = entitlementRepository.activateOfflineLicenseKey(key)
+            if (res.isSuccess) {
+                _isSupporter.value = true
+                _supporterTier.value = entitlementRepository.entitlementState.value.interval
+            }
+            return true
         }
+
+        val state = entitlementRepository.refreshFromServer()
+        if (state.hasCloudAccess) {
+            _isSupporter.value = true
+            _supporterTier.value = state.interval ?: state.source
+        }
+        return true
     }
 }

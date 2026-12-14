@@ -61,6 +61,7 @@ import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.exception.AuthRestException
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.providers.builtin.OTP
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,6 +93,9 @@ fun ConnectAccountDialog(
     var recoveryOtp by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
     var confirmNewPassword by remember { mutableStateOf("") }
+    var isEmailOtpMode by remember { mutableStateOf(false) }
+    var emailOtpSent by remember { mutableStateOf(false) }
+    var emailLoginOtp by remember { mutableStateOf("") }
 
     val trimmedEmail = email.trim()
     val isEmailValid = trimmedEmail.contains("@") && trimmedEmail.contains(".")
@@ -123,7 +127,7 @@ fun ConnectAccountDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                if (!isResetPasswordMode) {
+                if (!isResetPasswordMode && !isEmailOtpMode) {
                     TabRow(
                         selectedTabIndex = selectedTabIndex,
                         modifier = Modifier.fillMaxWidth()
@@ -166,7 +170,7 @@ fun ConnectAccountDialog(
                     }
                 }
 
-                if (googleAuthProvider?.isSupported == true && !verificationSent && !isResetPasswordMode) {
+                if (googleAuthProvider?.isSupported == true && !verificationSent && !isResetPasswordMode && !isEmailOtpMode) {
                     OutlinedButton(
                         onClick = {
                             isLoading = true
@@ -362,6 +366,109 @@ fun ConnectAccountDialog(
                             }
                         }
                     }
+                } else if (isEmailOtpMode) {
+                    if (!emailOtpSent) {
+                        Text(
+                            text = "Enter your Amni Account email to receive a 6-digit one-time sign-in code (works even if you signed up with Google).",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                        OutlinedTextField(
+                            value = email,
+                            onValueChange = {
+                                email = it
+                                errorMessage = null
+                            },
+                            label = { Text("Email") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Email, contentDescription = null)
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Email,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { focusManager.clearFocus() }
+                            )
+                        )
+                    } else {
+                        Text(
+                            text = "Enter the 6-digit sign-in code sent to $trimmedEmail (check spam if not in inbox).",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                        OutlinedTextField(
+                            value = emailLoginOtp,
+                            onValueChange = { input ->
+                                emailLoginOtp = input.filter { it.isDigit() }.take(6)
+                                errorMessage = null
+                            },
+                            label = { Text("6-Digit Code") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { focusManager.clearFocus() }
+                            )
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TextButton(
+                            onClick = {
+                                if (emailOtpSent) {
+                                    emailOtpSent = false
+                                    emailLoginOtp = ""
+                                } else {
+                                    isEmailOtpMode = false
+                                }
+                                errorMessage = null
+                            },
+                            enabled = !isLoading
+                        ) {
+                            Text(if (emailOtpSent) "Back" else "Back to Password Sign In")
+                        }
+                        if (emailOtpSent) {
+                            TextButton(
+                                onClick = {
+                                    isLoading = true
+                                    errorMessage = null
+                                    scope.launch(Dispatchers.IO) {
+                                        try {
+                                            Supabase.supabase.auth.signInWith(OTP) {
+                                                this.email = trimmedEmail
+                                            }
+                                            withContext(Dispatchers.Main) {
+                                                Toast.makeText(context, "Sign-in code resent to $trimmedEmail", Toast.LENGTH_SHORT).show()
+                                            }
+                                        } catch (e: Exception) {
+                                            AppDiagnosticLogger.logError("ConnectAccountDialog", "Resend login OTP failed", e)
+                                            withContext(Dispatchers.Main) {
+                                                errorMessage = formatAuthErrorMessage(e)
+                                            }
+                                        } finally {
+                                            withContext(Dispatchers.Main) {
+                                                isLoading = false
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !isLoading
+                            ) {
+                                Text("Resend Code")
+                            }
+                        }
+                    }
                 } else if (verificationSent) {
                     Text(
                         text = "Enter the 6-digit verification code sent to $trimmedEmail (check spam if not in inbox).",
@@ -503,6 +610,24 @@ fun ConnectAccountDialog(
                                 Text("Forgot password?")
                             }
                         }
+                        OutlinedButton(
+                            onClick = {
+                                isEmailOtpMode = true
+                                emailOtpSent = false
+                                emailLoginOtp = ""
+                                errorMessage = null
+                            },
+                            enabled = !isLoading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Email,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Sign in with Email Code (OTP)")
+                        }
                     }
 
                     if (selectedTabIndex == 1) {
@@ -598,19 +723,98 @@ fun ConnectAccountDialog(
                                         token = code
                                     )
                                     Supabase.supabase.auth.updateUser {
-                                        password = newPassword
+                                        this.password = newPassword
                                     }
-                                    withContext(Dispatchers.Main) {
-                                        Toast.makeText(context, "Password updated! You can now sign in.", Toast.LENGTH_LONG).show()
-                                        isResetPasswordMode = false
-                                        recoveryCodeSent = false
-                                        recoveryOtp = ""
-                                        newPassword = ""
-                                        confirmNewPassword = ""
-                                        selectedTabIndex = 0
+                                    val userId = Supabase.supabase.auth.currentUserOrNull()?.id.orEmpty()
+                                    if (userId.isNotBlank()) {
+                                        userRepository.onAuthenticationSuccess(userId, trimmedEmail)
+                                        withContext(Dispatchers.Main) {
+                                            Toast.makeText(context, "Password updated and Amni Account connected!", Toast.LENGTH_LONG).show()
+                                            onSuccess()
+                                            onDismiss()
+                                        }
+                                    } else {
+                                        withContext(Dispatchers.Main) {
+                                            Toast.makeText(context, "Password updated! You can now sign in.", Toast.LENGTH_LONG).show()
+                                            isResetPasswordMode = false
+                                            recoveryCodeSent = false
+                                            recoveryOtp = ""
+                                            newPassword = ""
+                                            confirmNewPassword = ""
+                                            selectedTabIndex = 0
+                                        }
                                     }
                                 } catch (e: Exception) {
                                     AppDiagnosticLogger.logError("ConnectAccountDialog", "Recovery OTP reset failed", e)
+                                    withContext(Dispatchers.Main) {
+                                        errorMessage = formatAuthErrorMessage(e)
+                                    }
+                                } finally {
+                                    withContext(Dispatchers.Main) {
+                                        isLoading = false
+                                    }
+                                }
+                            }
+                        }
+                        return@Button
+                    }
+                    if (isEmailOtpMode) {
+                        if (!emailOtpSent) {
+                            if (trimmedEmail.isBlank() || !isEmailValid) {
+                                errorMessage = "Please enter a valid email address"
+                                return@Button
+                            }
+                            isLoading = true
+                            errorMessage = null
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    Supabase.supabase.auth.signInWith(OTP) {
+                                        this.email = trimmedEmail
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        emailOtpSent = true
+                                    }
+                                } catch (e: Exception) {
+                                    AppDiagnosticLogger.logError("ConnectAccountDialog", "Send login OTP failed", e)
+                                    withContext(Dispatchers.Main) {
+                                        errorMessage = formatAuthErrorMessage(e)
+                                    }
+                                } finally {
+                                    withContext(Dispatchers.Main) {
+                                        isLoading = false
+                                    }
+                                }
+                            }
+                        } else {
+                            val code = emailLoginOtp.trim()
+                            if (code.length != 6) {
+                                errorMessage = "Please enter the 6-digit code"
+                                return@Button
+                            }
+                            isLoading = true
+                            errorMessage = null
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    Supabase.supabase.auth.verifyEmailOtp(
+                                        type = OtpType.Email.EMAIL,
+                                        email = trimmedEmail,
+                                        token = code
+                                    )
+                                    val userId = Supabase.supabase.auth.currentUserOrNull()?.id ?: ""
+                                    if (userId.isNotBlank()) {
+                                        userRepository.onAuthenticationSuccess(userId, trimmedEmail)
+                                        withContext(Dispatchers.Main) {
+                                            Toast.makeText(context, "Amni Account connected! Cloud sync enabled.", Toast.LENGTH_LONG).show()
+                                            onSuccess()
+                                            onDismiss()
+                                        }
+                                    } else {
+                                        withContext(Dispatchers.Main) {
+                                            errorMessage = "Failed to retrieve user identifier"
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    AppDiagnosticLogger.logError("ConnectAccountDialog", "Email OTP verification failed", e)
                                     withContext(Dispatchers.Main) {
                                         errorMessage = formatAuthErrorMessage(e)
                                     }
@@ -761,6 +965,8 @@ fun ConnectAccountDialog(
                     text = when {
                         isResetPasswordMode && !recoveryCodeSent -> "Send Recovery Code"
                         isResetPasswordMode -> "Reset Password"
+                        isEmailOtpMode && !emailOtpSent -> "Send 6-Digit Code"
+                        isEmailOtpMode -> "Verify & Sign In"
                         verificationSent -> "Verify & Connect"
                         selectedTabIndex == 0 -> "Sign In & Sync"
                         else -> "Sign Up & Sync"
@@ -786,23 +992,27 @@ internal fun isEmailNotConfirmedError(error: Throwable): Boolean {
     return code.contains("email_not_confirmed") || desc.contains("email not confirmed")
 }
 
+internal fun formatAuthRestError(code: String, description: String, fallbackMessage: String?): String {
+    val c = code.lowercase()
+    val d = description.lowercase()
+    return when {
+        c.contains("invalid_credentials") || d.contains("invalid login credentials") ->
+            "Incorrect email or password. If you signed up with Google, use Continue with Google, Email Code (OTP), or Forgot password to set a password."
+        c.contains("email_not_confirmed") || d.contains("email not confirmed") ->
+            "Email not verified yet. Enter the 6-digit code sent to your email or tap Resend."
+        c.contains("user_already_exists") || d.contains("already registered") ->
+            "An Amni Account with this email already exists. Switch to Sign In."
+        c.contains("otp_expired") || d.contains("token has expired") || d.contains("invalid otp") ->
+            "Verification code expired or invalid. Tap Resend to get a new 6-digit code."
+        c.contains("over_email_send_rate_limit") || d.contains("rate limit") ->
+            "Too many emails sent. Please wait a minute and try again."
+        else -> description.ifBlank { fallbackMessage ?: "Authentication error" }
+    }
+}
+
 internal fun formatAuthErrorMessage(error: Throwable): String {
     if (error is AuthRestException) {
-        val code = error.error.lowercase()
-        val desc = error.errorDescription.lowercase()
-        return when {
-            code.contains("invalid_credentials") || desc.contains("invalid login credentials") ->
-                "Incorrect email or password."
-            code.contains("email_not_confirmed") || desc.contains("email not confirmed") ->
-                "Email not verified yet. Enter the 6-digit code sent to your email or tap Resend."
-            code.contains("user_already_exists") || desc.contains("already registered") ->
-                "An Amni Account with this email already exists. Switch to Sign In."
-            code.contains("otp_expired") || desc.contains("token has expired") || desc.contains("invalid otp") ->
-                "Verification code expired or invalid. Tap Resend to get a new 6-digit code."
-            code.contains("over_email_send_rate_limit") || desc.contains("rate limit") ->
-                "Too many emails sent. Please wait a minute and try again."
-            else -> error.errorDescription.ifBlank { error.message ?: "Authentication error" }
-        }
+        return formatAuthRestError(error.error, error.errorDescription, error.message)
     }
     val raw = error.message.orEmpty()
     if (raw.contains("Unable to resolve host", ignoreCase = true) ||

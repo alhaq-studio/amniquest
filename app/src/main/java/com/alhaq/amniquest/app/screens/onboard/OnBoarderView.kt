@@ -118,6 +118,20 @@ class OnboarderViewModel @Inject constructor(
     fun getDistractingApps(): Set<String> {
         return userRepository.getBlockedPackages()
     }
+
+    fun applyThemeBundle(themeName: String) {
+        val spec = com.alhaq.amniquest.themeBundles[themeName] ?: return
+        val current = userRepository.userInfo.customization_info
+        current.equippedTheme = themeName
+        current.homeLayout = spec.homeLayout
+        current.equippedBackground = spec.background
+        current.equippedWidget = spec.widget
+        current.clockStyle = spec.clockStyle
+        current.clockSizeSp = spec.clockSizeSp
+        current.textFont = spec.textFont
+        current.iconPack = spec.iconPack
+        userRepository.saveUserInfo()
+    }
     init {
         loadCurrentPage()
     }

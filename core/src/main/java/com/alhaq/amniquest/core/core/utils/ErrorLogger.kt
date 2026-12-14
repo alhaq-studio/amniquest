@@ -24,13 +24,23 @@ data class DiagnosticLogEntry(
     val details: String = ""
 )
 
+data class UnreviewedCrashInfo(
+    val timestampMs: Long,
+    val summary: String
+)
+
 /**
  * On-device rolling diagnostic logger that strictly records ONLY warnings, errors, and crashes.
- * Applies regex PII sanitization so emails, bearer tokens, and secrets are never persisted.
+ * Applies regex PII sanitization so emails, bearer tokens, JWTs, and secrets are never persisted.
  */
 object AppDiagnosticLogger {
     private const val LOG_FILE_NAME = "crash_log.txt"
+    private const val CRASH_STATE_PREFS = "diagnostic_crash_state"
+    private const val KEY_CRASH_PENDING = "crash_pending"
+    private const val KEY_CRASH_TIMESTAMP_MS = "crash_timestamp_ms"
+    private const val KEY_CRASH_SUMMARY = "crash_summary"
     private const val MAX_LOG_BYTES = 512 * 1024 // 512 KB rolling cap
+    private const val MAX_SUBMIT_LOG_CHARS = 32_000
     private val lock = Any()
 
     @Volatile
@@ -38,6 +48,7 @@ object AppDiagnosticLogger {
 
     private val emailRegex = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
     private val bearerRegex = Regex("(?i)(bearer\\s+)[A-Za-z0-9._~+/=-]+")
+    private val jwtRegex = Regex("eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}")
     private val secretParamRegex = Regex("(?i)(password|token|apikey|api_key|secret|license)\\s*[:=]\\s*[^\\s,;\"'}]+")
 
     fun init(context: Context) {
@@ -49,8 +60,65 @@ object AppDiagnosticLogger {
     fun sanitizePii(input: String): String {
         var sanitized = emailRegex.replace(input, "[REDACTED_EMAIL]")
         sanitized = bearerRegex.replace(sanitized, "$1[REDACTED_TOKEN]")
+        sanitized = jwtRegex.replace(sanitized, "[REDACTED_JWT]")
         sanitized = secretParamRegex.replace(sanitized, "$1=[REDACTED]")
         return sanitized
+    }
+
+    fun formatDeviceModel(): String {
+        val manufacturer = (Build.MANUFACTURER ?: "").trim()
+        val model = (Build.MODEL ?: "").trim()
+        val combined = listOf(manufacturer, model)
+            .filter { it.isNotEmpty() && !it.equals("unknown", ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+            .joinToString(" ")
+            .ifBlank { "Android Device" }
+        return combined.take(120)
+    }
+
+    fun formatOsInfo(): String {
+        val release = (Build.VERSION.RELEASE ?: "").trim().ifBlank { "Unknown" }
+        val sdk = Build.VERSION.SDK_INT
+        val device = formatDeviceModel()
+        return "$device (Android $release, API $sdk)".take(160)
+    }
+
+    fun recordUnreviewedCrash(context: Context, throwable: Throwable) {
+        runCatching {
+            val typeName = throwable::class.java.simpleName.ifBlank { "Exception" }
+            val rawMsg = throwable.message?.trim().orEmpty()
+            val summary = sanitizePii(
+                if (rawMsg.isNotEmpty()) "$typeName: $rawMsg" else typeName
+            ).replace("\n", " ").take(220)
+            context.getSharedPreferences(CRASH_STATE_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_CRASH_PENDING, true)
+                .putLong(KEY_CRASH_TIMESTAMP_MS, System.currentTimeMillis())
+                .putString(KEY_CRASH_SUMMARY, summary)
+                .apply()
+        }
+    }
+
+    fun getUnreviewedCrashSummary(context: Context): UnreviewedCrashInfo? {
+        return runCatching {
+            val sp = context.getSharedPreferences(CRASH_STATE_PREFS, Context.MODE_PRIVATE)
+            if (!sp.getBoolean(KEY_CRASH_PENDING, false)) return null
+            val ts = sp.getLong(KEY_CRASH_TIMESTAMP_MS, 0L)
+            val summary = sp.getString(KEY_CRASH_SUMMARY, null)?.takeIf { it.isNotBlank() }
+                ?: "Unexpected application closure"
+            UnreviewedCrashInfo(timestampMs = ts, summary = summary)
+        }.getOrNull()
+    }
+
+    fun clearUnreviewedCrash(context: Context) {
+        runCatching {
+            context.getSharedPreferences(CRASH_STATE_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_CRASH_PENDING)
+                .remove(KEY_CRASH_TIMESTAMP_MS)
+                .remove(KEY_CRASH_SUMMARY)
+                .apply()
+        }
     }
 
     fun logWarning(source: String, message: String, throwable: Throwable? = null, context: Context? = null) {
@@ -244,6 +312,35 @@ object AppDiagnosticLogger {
         }
     }
 
+    fun buildSubmittableDiagnosticLogs(
+        context: Context,
+        appVersion: String,
+        buildFlavor: String
+    ): String {
+        val logFile = getLogFile(context)
+        val raw = if (logFile.exists()) {
+            synchronized(lock) {
+                runCatching { logFile.readText(Charsets.UTF_8) }.getOrDefault("")
+            }
+        } else {
+            ""
+        }
+        val clean = sanitizePii(raw).trim()
+        if (clean.isEmpty()) return ""
+
+        val header = "App: AmniQuest $appVersion ($buildFlavor)\nDevice: ${formatOsInfo()}\n\n"
+        val budget = (MAX_SUBMIT_LOG_CHARS - header.length).coerceAtLeast(1000)
+        val body = if (clean.length > budget) {
+            val startIdx = clean.length - budget
+            val nextEntry = clean.indexOf("=== [", startIdx)
+            val tail = if (nextEntry >= 0) clean.substring(nextEntry) else clean.substring(startIdx)
+            "[Truncated older entries]\n$tail"
+        } else {
+            clean
+        }
+        return (header + body).take(MAX_SUBMIT_LOG_CHARS)
+    }
+
     fun clearLogs(context: Context) {
         synchronized(lock) {
             runCatching {
@@ -259,6 +356,7 @@ class CrashLogger(private val context: Context) : Thread.UncaughtExceptionHandle
 
     override fun uncaughtException(thread: Thread, throwable: Throwable) {
         AppDiagnosticLogger.logCrash(context, throwable)
+        AppDiagnosticLogger.recordUnreviewedCrash(context, throwable)
         defaultHandler?.uncaughtException(thread, throwable)
     }
 }

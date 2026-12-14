@@ -1,26 +1,68 @@
 {
   "project_info": {
-    "project_number": "600798863966",
-    "project_id": "questphone-222a5",
-    "storage_bucket": "questphone-222a5.firebasestorage.app"
+    "project_number": "126410900022",
+    "project_id": "amniquest",
+    "storage_bucket": "amniquest.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:600798863966:android:7d49085ab7046e3ab74acf",
+        "mobilesdk_app_id": "1:126410900022:android:f7e69a754c1c0650028e97",
         "android_client_info": {
           "package_name": "com.alhaq.amniquest"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "126410900022-317c4sc2gn2q70cqdmbi0ssv5ckj2hkl.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.alhaq.amniquest",
+            "certificate_hash": "e469842134bc40fff11cc4290179a40440850bf4"
+          }
+        },
+        {
+          "client_id": "126410900022-6gr7notc81uetlja8pt8v87gm1lrui1a.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.alhaq.amniquest",
+            "certificate_hash": "c6e3bd547504d676591d63f836f46c8a29d5f6aa"
+          }
+        },
+        {
+          "client_id": "126410900022-j586vmnge9p1vf9cb8fl9g2a94kp8pad.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.alhaq.amniquest",
+            "certificate_hash": "da110d0045017cdc0db1e360693a4a401f86cb3a"
+          }
+        },
+        {
+          "client_id": "126410900022-nmugtvpvqtgp141cuk0ghd5cc9g9autj.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.alhaq.amniquest",
+            "certificate_hash": "a6e102a3d6add74e8b0d5ea47101bc7833daaacd"
+          }
+        },
+        {
+          "client_id": "126410900022-2ioiku927caulss2m1u1e3555uvtvh8j.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
-          "current_key": "AIzaSyDe3aH5XCoiOIBx6LMSL0rGYAZqPudV7jc"
+          "current_key": "AIzaSyAfU-nZPNspPCUZ15Z1A05gOQtwDADlH44"
         }
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "126410900022-2ioiku927caulss2m1u1e3555uvtvh8j.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

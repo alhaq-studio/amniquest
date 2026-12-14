@@ -128,9 +128,12 @@ fun SetAiSnap(editQuestId:String? = null,navController: NavHostController, viewM
     LaunchedEffect(Unit) {
 
         viewModel.loadQuestUpperData(editQuestId, BaseIntegrationId.AI_SNAP) {
-            val aiSnap = json.decodeFromString<AiSnap>(it.quest_json)
-            viewModel.taskDescription.value = aiSnap.taskDescription
-            viewModel.features.addAll(aiSnap.features)
+            if (it.quest_json.isNotBlank()) {
+                runCatching { json.decodeFromString<AiSnap>(it.quest_json) }.getOrNull()?.let { aiSnap ->
+                    viewModel.taskDescription.value = aiSnap.taskDescription
+                    viewModel.features.addAll(aiSnap.features)
+                }
+            }
         }
     }
 
