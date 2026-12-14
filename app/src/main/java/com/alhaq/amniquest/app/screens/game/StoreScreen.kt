@@ -89,6 +89,7 @@ import javax.inject.Inject
 import android.app.Activity
 import androidx.compose.material3.OutlinedTextField
 import com.alhaq.amniquest.billing.BillingManager
+import com.alhaq.amniquest.billing.BillingProducts
 import com.alhaq.amniquest.app.theme.backgrounds.CUSTOM_WALLPAPER_NAME
 import com.alhaq.amniquest.app.theme.backgrounds.CUSTOM_WALLPAPER_PRICE
 import com.alhaq.amniquest.app.theme.backgrounds.HomeBackgroundRenderer
@@ -103,6 +104,8 @@ class StoreViewModel @Inject constructor(
     var coins = userRepository.coinsState
     val isSupporter = billingManager.isSupporter
     val supporterTier = billingManager.supporterTier
+    val entitlementState = billingManager.entitlementState
+    val supportsExternalStripeManagement: Boolean get() = billingManager.supportsExternalStripeManagement
 
     fun purchaseSupporter(activity: Activity, productId: String, onComplete: (Boolean, String?) -> Unit) {
         billingManager.launchBillingFlow(activity, productId, onComplete)
@@ -110,6 +113,21 @@ class StoreViewModel @Inject constructor(
 
     fun activateLicense(licenseKey: String, onComplete: (Boolean, String?) -> Unit) {
         billingManager.activateOfflineLicense(licenseKey, onComplete)
+    }
+
+    fun refreshEntitlements() {
+        billingManager.refreshPurchases()
+    }
+
+    fun openSubscriptionManagement(activity: Activity, onComplete: (Boolean, String?) -> Unit) {
+        viewModelScope.launch {
+            val res = billingManager.openSubscriptionManagement(activity)
+            res.onSuccess {
+                onComplete(true, null)
+            }.onFailure { err ->
+                onComplete(false, err.message ?: "Unable to open subscription management.")
+            }
+        }
     }
 
     var selectedStoreCategory by mutableStateOf<StoreCategory>(StoreCategory.TOOLS)
@@ -212,6 +230,7 @@ fun StoreScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val isSupporter by viewModel.isSupporter.collectAsState()
     val supporterTier by viewModel.supporterTier.collectAsState()
+    val entitlementState by viewModel.entitlementState.collectAsState()
     var showLicenseDialog by remember { mutableStateOf(false) }
     var licenseInputText by remember { mutableStateOf("") }
     val coins by viewModel.coins.collectAsState()
@@ -279,10 +298,11 @@ fun StoreScreen(
                 }
 
                 item {
+                    val hasCloudAccess = entitlementState.hasCloudAccess
                     AmniSectionCard(
-                        containerColor = if (isSupporter) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        containerColor = if (hasCloudAccess) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                             else MaterialTheme.colorScheme.surfaceContainer,
-                        borderColor = if (isSupporter) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                        borderColor = if (hasCloudAccess) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
                             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
                     ) {
                         Row(
@@ -291,39 +311,93 @@ fun StoreScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (isSupporter) "Patron Status: Active" else "AmniQuest Supporter Pass",
+                                text = if (hasCloudAccess) {
+                                    "AmniQuest Cloud & Community: Active"
+                                } else {
+                                    "AmniQuest Cloud & Community"
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isSupporter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                color = if (hasCloudAccess) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                             )
-                            if (isSupporter) {
+                            if (hasCloudAccess) {
+                                val badgeLabel = (entitlementState.interval ?: entitlementState.source).uppercase()
                                 AmniBadge(
-                                    text = supporterTier ?: "PATRON",
+                                    text = badgeLabel,
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
                                 )
                             }
                         }
+                        val statusDescription = if (hasCloudAccess) {
+                            buildString {
+                                append("Cloud Backup Sync and Community Hub accountability circles are unlocked for your account.")
+                                if (entitlementState.cancelAtPeriodEnd) {
+                                    append(" Cancels at period end.")
+                                }
+                                entitlementState.currentPeriodEnd?.take(10)?.takeIf { it.isNotBlank() }?.let { endDate ->
+                                    append(" Current period ends ")
+                                    append(endDate)
+                                    append(".")
+                                }
+                            }
+                        } else {
+                            "Core launcher, blocker, local quests, on-device AI, and local backups are free forever. Subscribe to unlock Cloud Sync and Community Hub across devices (recurring monthly or yearly)."
+                        }
                         Text(
-                            text = if (isSupporter)
-                                "Thank you for supporting open-source development! All present and future artisan art drops and pixel themes are unlocked."
-                            else
-                                "Unlock monthly creator art drops, pixel theme palettes, and directly support independent privacy-first development.",
+                            text = statusDescription,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 18.sp
                         )
-                        if (!isSupporter) {
-                            Spacer(modifier = Modifier.height(4.dp))
+                        entitlementState.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        if (hasCloudAccess) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (viewModel.supportsExternalStripeManagement || entitlementState.source == "google_play") {
+                                    AmniSecondaryButton(
+                                        text = "Manage Subscription",
+                                        onClick = {
+                                            (context as? Activity)?.let { act ->
+                                                viewModel.openSubscriptionManagement(act) { ok, msg ->
+                                                    if (!ok && msg != null) {
+                                                        showSuccessMessage = Triple(msg, "OK") {}
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                AmniSecondaryButton(
+                                    text = if (entitlementState.isLoading) "Refreshing..." else "Refresh License Status",
+                                    enabled = !entitlementState.isLoading,
+                                    onClick = {
+                                        viewModel.refreshEntitlements()
+                                        showSuccessMessage = Triple("Refreshing subscription status...", "OK") {}
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        } else {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 AmniPrimaryButton(
-                                    text = "Monthly ($4.99)",
+                                    text = "Monthly ($2.99)",
                                     onClick = {
                                         (context as? Activity)?.let { act ->
-                                            viewModel.purchaseSupporter(act, "amniquest_monthly_supporter") { _, msg ->
+                                            viewModel.purchaseSupporter(act, BillingProducts.PLAY_MONTHLY_ID) { _, msg ->
                                                 if (msg != null) {
                                                     showSuccessMessage = Triple(msg, "OK") {}
                                                 }
@@ -333,10 +407,10 @@ fun StoreScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 AmniSecondaryButton(
-                                    text = "Lifetime ($19.99)",
+                                    text = "Yearly ($24.99)",
                                     onClick = {
                                         (context as? Activity)?.let { act ->
-                                            viewModel.purchaseSupporter(act, "amniquest_lifetime_founder") { _, msg ->
+                                            viewModel.purchaseSupporter(act, BillingProducts.PLAY_YEARLY_ID) { _, msg ->
                                                 if (msg != null) {
                                                     showSuccessMessage = Triple(msg, "OK") {}
                                                 }
@@ -346,9 +420,20 @@ fun StoreScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
+                            if (viewModel.supportsExternalStripeManagement) {
+                                AmniSecondaryButton(
+                                    text = "Activate Offline License Key",
+                                    onClick = { showLicenseDialog = true },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             AmniSecondaryButton(
-                                text = "Activate Offline License Key",
-                                onClick = { showLicenseDialog = true },
+                                text = if (entitlementState.isLoading) "Refreshing..." else "Refresh License Status",
+                                enabled = !entitlementState.isLoading,
+                                onClick = {
+                                    viewModel.refreshEntitlements()
+                                    showSuccessMessage = Triple("Checking account entitlements...", "OK") {}
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }

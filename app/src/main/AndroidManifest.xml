@@ -103,6 +103,15 @@
                     android:host="signup"
                     android:scheme="amniquest" />
             </intent-filter>
+
+            <intent-filter android:label="AmniQuest License Activation">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="activate"
+                    android:scheme="amniquest" />
+            </intent-filter>
         </activity>
 
         <activity

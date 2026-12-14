@@ -1,12 +1,15 @@
 package com.alhaq.amniquest.billing
 
 import android.app.Activity
+import android.net.Uri
 import kotlinx.coroutines.flow.StateFlow
 
 interface BillingManager {
     val isSupporter: StateFlow<Boolean>
     val supporterTier: StateFlow<String?>
     val isReady: StateFlow<Boolean>
+    val entitlementState: StateFlow<CloudEntitlementState>
+    val supportsExternalStripeManagement: Boolean
 
     fun launchBillingFlow(
         activity: Activity,
@@ -20,4 +23,8 @@ interface BillingManager {
     )
 
     fun refreshPurchases()
+
+    suspend fun openSubscriptionManagement(activity: Activity): Result<Unit>
+
+    suspend fun handleActivationDeepLink(uri: Uri): Boolean
 }

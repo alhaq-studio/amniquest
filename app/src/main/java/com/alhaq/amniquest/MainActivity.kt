@@ -13,8 +13,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -22,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavType
@@ -64,6 +68,7 @@ import com.alhaq.amniquest.app.screens.pet.TheSystemDialog
 import com.alhaq.amniquest.app.screens.quest.ListAllQuests
 import com.alhaq.amniquest.app.screens.quest.stats.StatsHubScreen
 import com.alhaq.amniquest.app.screens.settings.DiagnosticLogsScreen
+import com.alhaq.amniquest.app.screens.settings.FeedbackHubScreen
 import com.alhaq.amniquest.app.screens.quest.ViewQuest
 import com.alhaq.amniquest.app.screens.quest.setup.SetIntegration
 import com.alhaq.amniquest.app.screens.quest.stats.specific.BaseQuestStatsView
@@ -78,6 +83,7 @@ import com.alhaq.amniquest.backed.repositories.StatsRepository
 import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.backed.triggerQuestSync
 import com.alhaq.amniquest.backed.triggerStatsSync
+import com.alhaq.amniquest.billing.BillingManager
 import com.alhaq.amniquest.core.Supabase
 import io.github.jan.supabase.auth.handleDeeplinks
 import com.alhaq.amniquest.core.Supabase.url
@@ -86,6 +92,7 @@ import com.alhaq.amniquest.core.utils.FcmHandler
 import com.alhaq.amniquest.core.utils.receiver.AppInstallReceiver
 import com.alhaq.amniquest.core.utils.reminder.NotificationScheduler
 import com.alhaq.amniquest.core.workers.FileDownloadWorker
+import com.alhaq.amniquest.core.core.utils.AppDiagnosticLogger
 import com.alhaq.amniquest.core.core.utils.fromHex
 import com.alhaq.amniquest.core.core.utils.getCurrentDate
 import com.alhaq.amniquest.core.utils.managers.QuestHelper
@@ -108,6 +115,7 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var userRepository: UserRepository
     @Inject lateinit var questRepository: QuestRepository
     @Inject lateinit var statRepository: StatsRepository
+    @Inject lateinit var billingManager: BillingManager
 
     private val pendingQuestDeepLink = MutableStateFlow<String?>(null)
 
@@ -122,12 +130,10 @@ class MainActivity : FragmentActivity() {
             finish()
             return
         }
-        try {
-            intent?.data?.let {
-                Supabase.supabase.handleDeeplinks(intent)
-            }
-        } catch (e: Exception) {
-            Log.e("MainActivity", "Failed to handle deeplink in onCreate: ${e.message}")
+        handleIncomingDeepLinks(intent)
+
+        if (!userRepository.userInfo.isAnonymous) {
+            billingManager.refreshPurchases()
         }
 
         handleNotificationIntent(intent)
@@ -212,6 +218,53 @@ class MainActivity : FragmentActivity() {
                     val templatesViewModel: TemplatesViewModel = hiltViewModel()
 
                     val scope = rememberCoroutineScope()
+                    var unreviewedCrash by remember {
+                        mutableStateOf(AppDiagnosticLogger.getUnreviewedCrashSummary(this@MainActivity))
+                    }
+                    unreviewedCrash?.let { crashInfo ->
+                        AlertDialog(
+                            onDismissRequest = {
+                                AppDiagnosticLogger.clearUnreviewedCrash(this@MainActivity)
+                                unreviewedCrash = null
+                            },
+                            title = { Text("AmniQuest closed unexpectedly") },
+                            text = {
+                                Text(
+                                    "A crash was recorded locally (${crashInfo.summary}). Nothing was sent automatically. Would you like to review the redacted logs and submit a report?"
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    AppDiagnosticLogger.clearUnreviewedCrash(this@MainActivity)
+                                    unreviewedCrash = null
+                                    navController.navigate("${RootRoute.FeedbackHub.route}bug_crash") {
+                                        launchSingleTop = true
+                                    }
+                                }) {
+                                    Text("Review & Report")
+                                }
+                            },
+                            dismissButton = {
+                                androidx.compose.foundation.layout.Row {
+                                    TextButton(onClick = {
+                                        AppDiagnosticLogger.clearUnreviewedCrash(this@MainActivity)
+                                        unreviewedCrash = null
+                                        navController.navigate(RootRoute.DiagnosticLogs.route) {
+                                            launchSingleTop = true
+                                        }
+                                    }) {
+                                        Text("View Logs")
+                                    }
+                                    TextButton(onClick = {
+                                        AppDiagnosticLogger.clearUnreviewedCrash(this@MainActivity)
+                                        unreviewedCrash = null
+                                    }) {
+                                        Text("Dismiss")
+                                    }
+                                }
+                            }
+                        )
+                    }
                     DisposableEffect(Unit) {
                         val receiver = AppInstallReceiver { packageName ->
                             scope.launch(Dispatchers.IO) {
@@ -380,6 +433,16 @@ class MainActivity : FragmentActivity() {
                         composable(RootRoute.DiagnosticLogs.route) {
                             DiagnosticLogsScreen(navController)
                         }
+                        composable(RootRoute.FeedbackHub.route) {
+                            FeedbackHubScreen(navController = navController, initialCategory = null)
+                        }
+                        composable(
+                            route = "${RootRoute.FeedbackHub.route}{category}",
+                            arguments = listOf(navArgument("category") { type = NavType.StringType })
+                        ) { backStackEntry ->
+                            val initialCategory = backStackEntry.arguments?.getString("category")
+                            FeedbackHubScreen(navController = navController, initialCategory = initialCategory)
+                        }
                     }
 
                 }
@@ -485,16 +548,31 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        try {
-            intent.data?.let {
-                Supabase.supabase.handleDeeplinks(intent)
-            }
-        } catch (e: Exception) {
-            Log.e("MainActivity", "Failed to handle deeplink in onNewIntent: ${e.message}")
-        }
+        handleIncomingDeepLinks(intent)
         handleNotificationIntent(intent)
         intent.getStringExtra("quest_id")?.takeIf { it.isNotBlank() }?.let {
             pendingQuestDeepLink.value = it
+        }
+    }
+
+    private fun handleIncomingDeepLinks(targetIntent: Intent?) {
+        val uri = targetIntent?.data ?: return
+        if (uri.scheme.equals("amniquest", ignoreCase = true) &&
+            uri.host.equals("activate", ignoreCase = true)
+        ) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                runCatching {
+                    billingManager.handleActivationDeepLink(uri)
+                }.onFailure { err ->
+                    Log.e("MainActivity", "Failed to handle activation deep link: ${err.message}")
+                }
+            }
+            return
+        }
+        try {
+            Supabase.supabase.handleDeeplinks(targetIntent)
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Failed to handle deeplink: ${e.message}")
         }
     }
     private fun handleNotificationIntent(intent: Intent?) {

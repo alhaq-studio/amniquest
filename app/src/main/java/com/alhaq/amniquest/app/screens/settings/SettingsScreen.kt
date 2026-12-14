@@ -1,8 +1,6 @@
 package com.alhaq.amniquest.app.screens.settings
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -99,10 +97,8 @@ import com.alhaq.amniquest.app.screens.account.GeminiKeyDialog
 import com.alhaq.amniquest.app.screens.account.LogoutOptionsDialog
 import com.alhaq.amniquest.app.screens.account.OverwriteLocalWarningDialog
 import com.alhaq.amniquest.app.screens.account.ValidationEngineDialog
-import com.alhaq.amniquest.app.screens.account.shareCrashLog
 import com.alhaq.amniquest.app.screens.game.InventoryItemInfoDialog
 import com.alhaq.amniquest.app.screens.quest.setup.ai_snap.model.ModelDownloadDialog
-import com.alhaq.amniquest.core.core.utils.AppDiagnosticLogger
 import com.alhaq.amniquest.core.core.utils.managers.isSetToDefaultLauncher
 import com.alhaq.amniquest.core.core.utils.managers.openDefaultLauncherSettings
 import com.alhaq.amniquest.core.utils.BackupManager
@@ -128,6 +124,7 @@ fun SettingsScreen(
     val isCloudSyncEnabled by viewModel.isCloudSyncEnabled.collectAsState()
     val linkedGoogleEmail by viewModel.linkedGoogleEmail.collectAsState()
     val localBackupStatus by viewModel.localBackupStatus.collectAsState()
+    val entitlementState by viewModel.entitlementState.collectAsState()
 
     var selectedInventoryItem by remember { mutableStateOf<InventoryItem?>(null) }
     var isEditionInfoDialogVisible by remember { mutableStateOf(false) }
@@ -953,12 +950,13 @@ fun SettingsScreen(
                 // 2. Cloud & Sync Accordion (greyed out when anonymous, master switch when signed in)
                 val cloudSubtitle = when {
                     userInfo.isAnonymous -> "Unavailable in Local Mode - sign in to enable"
+                    !entitlementState.hasCloudAccess -> "Cloud & Community Pass required for Cloud Sync"
                     !isCloudSyncEnabled -> "All cloud features off (Local only)"
                     userInfo.needsSync -> "On - Unsynced local changes"
                     else -> "On - Synced with Cloud"
                 }
                 val cloudSubtitleColor = when {
-                    userInfo.isAnonymous || !isCloudSyncEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
+                    userInfo.isAnonymous || !entitlementState.hasCloudAccess || !isCloudSyncEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
                     userInfo.needsSync -> MaterialTheme.colorScheme.tertiary
                     else -> MaterialTheme.colorScheme.primary
                 }
@@ -977,8 +975,17 @@ fun SettingsScreen(
                             }
                         } else {
                             Switch(
-                                checked = isCloudSyncEnabled,
+                                checked = isCloudSyncEnabled && entitlementState.hasCloudAccess,
                                 onCheckedChange = { enabled ->
+                                    if (enabled && !entitlementState.hasCloudAccess) {
+                                        Toast.makeText(
+                                            context,
+                                            "Cloud & Community Pass required. Opening Store plans.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                        navController.navigate(RootRoute.Store.route)
+                                        return@Switch
+                                    }
                                     viewModel.setCloudSyncEnabled(enabled)
                                     if (enabled) {
                                         viewModel.syncCloudData { success ->
@@ -999,6 +1006,43 @@ fun SettingsScreen(
                         }
                     }
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Cloud & Community Pass",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = if (entitlementState.hasCloudAccess) {
+                                    "Active (${entitlementState.interval ?: entitlementState.source})"
+                                } else {
+                                    "Free Local Plan - Subscribe for Cloud Sync & Community Hub"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (entitlementState.hasCloudAccess) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                        if (entitlementState.hasCloudAccess) {
+                            TextButton(onClick = { viewModel.refreshCloudEntitlement() }) {
+                                Text("Refresh")
+                            }
+                        }
+                        OutlinedButton(onClick = { navController.navigate(RootRoute.Store.route) }) {
+                            Text(if (entitlementState.hasCloudAccess) "Plans" else "View Plans")
+                        }
+                    }
+
                     Text(
                         text = "Turn off the switch above to disable all cloud sync and Community Hub features while keeping your data local.",
                         style = MaterialTheme.typography.bodySmall,
@@ -1012,11 +1056,14 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            enabled = isCloudSyncEnabled,
+                            enabled = isCloudSyncEnabled && entitlementState.hasCloudAccess,
                             onClick = {
                                 viewModel.syncCloudData { success ->
                                     if (success) {
                                         Toast.makeText(context, "Cloud sync completed", Toast.LENGTH_SHORT).show()
+                                    } else if (!entitlementState.hasCloudAccess) {
+                                        Toast.makeText(context, "Cloud & Community Pass required", Toast.LENGTH_SHORT).show()
+                                        navController.navigate(RootRoute.Store.route)
                                     } else {
                                         Toast.makeText(context, "Please sign in with your Amni Account to sync", Toast.LENGTH_SHORT).show()
                                         isConnectAccountDialogVisible = true
@@ -1029,7 +1076,7 @@ fun SettingsScreen(
                         }
 
                         OutlinedButton(
-                            enabled = isCloudSyncEnabled,
+                            enabled = !userInfo.isAnonymous,
                             onClick = {
                                 hasSavedBackupForOverwrite = false
                                 isCloudPullOptionsDialogVisible = true
@@ -1485,68 +1532,18 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
 
                     Text(
-                        text = "Zero-Knowledge Architecture: Habit tracking and photo verification execute 100% locally on your device. Diagnostic logs stay on-device with emails and tokens redacted until you copy or share them.",
+                        text = "Zero-Knowledge Architecture: Habit tracking, photo verification, and error/crash logs execute 100% locally on your device. Diagnostic logs stay on-device unless you explicitly attach and submit them.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Spacer(Modifier.height(12.dp))
 
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW).apply {
-                                        data = "https://github.com/alhaq-studio/amniquest/issues".toUri()
-                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                    }
-                                )
-                            }.onFailure {
-                                Toast.makeText(context, "Unable to open browser", Toast.LENGTH_SHORT).show()
-                            }
-                        },
+                    Button(
+                        onClick = { navController.navigate("${RootRoute.FeedbackHub.route}feedback") },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Feedback & Issues on GitHub")
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                val report = AppDiagnosticLogger.buildShareableLogReport(
-                                    context = context,
-                                    appVersion = BuildConfig.VERSION_NAME,
-                                    buildFlavor = BuildConfig.FLAVOR
-                                )
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("AmniQuest Diagnostic Report", report))
-                                Toast.makeText(
-                                    context,
-                                    "Sanitized diagnostic report copied for GitHub",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Copy Logs")
-                        }
-                        OutlinedButton(
-                            onClick = { shareCrashLog(context) },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Share,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Share Logs")
-                        }
+                        Text("Feedback, Features & Bug Reports")
                     }
 
                     Spacer(Modifier.height(8.dp))

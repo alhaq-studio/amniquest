@@ -8,6 +8,9 @@ import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 
 object LicenseValidator {
+    const val APP_AMNISHIELD_PRO = "amnishield_pro"
+    const val APP_AMNIQUEST_CLOUD = "amniquest_cloud"
+
     // NIST P-256 (secp256r1) Public Key keyring in X.509 format (Base64)
     private val KEYRING = mapOf(
         1 to "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE7EFR1qxpfZTMeR52M1+04+tPb6ItmVmhPbRCIJYje3jtglTdBbcct+/xvc1D1NZtXuvSb4Egtdqm/EJ6H67fEA=="
@@ -24,7 +27,8 @@ object LicenseValidator {
      */
     fun verifyLicense(
         licenseString: String,
-        keyring: Map<Int, String> = KEYRING
+        keyring: Map<Int, String> = KEYRING,
+        expectedApp: String? = null
     ): LicensePayload? {
         try {
             val cleanString = licenseString.trim().trim('"', '\'').replace("\r", "").replace("\n", "")
@@ -39,6 +43,18 @@ object LicenseValidator {
 
             // Parse payload
             val payload = json.decodeFromString<LicensePayload>(payloadJson)
+
+            // Enforce app/product scope matching before verifying signature
+            if (expectedApp != null) {
+                val payloadApp = payload.app?.trim()?.takeIf { it.isNotEmpty() }
+                if (payloadApp != null && payloadApp != expectedApp) {
+                    return null
+                }
+                // Unscoped legacy v1 keys remain valid only for AmniShield Pro
+                if (payloadApp == null && expectedApp != APP_AMNISHIELD_PRO) {
+                    return null
+                }
+            }
 
             // Check expiration
             if (payload.expires > 0 && payload.expires < System.currentTimeMillis()) {

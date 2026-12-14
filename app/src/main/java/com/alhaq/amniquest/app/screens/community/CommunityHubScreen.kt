@@ -145,12 +145,13 @@ fun CommunityHubScreen(
                 title = "Community Hub",
                 onBack = navigateBackHome,
                 actions = {
-                    if (uiState.isSignedInAndSynced) {
+                    if (uiState.isAccountSignedIn && uiState.hasCloudAccess && uiState.isSignedInAndSynced) {
                         IconButton(onClick = { showCommunitySettingsDialog = true }) {
                             Icon(Icons.Default.Settings, contentDescription = "Community Settings")
                         }
                     }
-                    if ((uiState.isOnlineAndReady || uiState.isOfficialCirclesReady) &&
+                    if (uiState.hasCloudAccess &&
+                        (uiState.isOnlineAndReady || uiState.isOfficialCirclesReady) &&
                         uiState.supervision.communityGuidelinesAccepted
                     ) {
                         IconButton(onClick = { viewModel.refreshAll() }) {
@@ -235,8 +236,8 @@ fun CommunityHubScreen(
                     }
                 }
 
-                // Guard 1: Offline / Anonymous / Cloud Sync Disabled
-                if (!uiState.isSignedInAndSynced) {
+                // Guard 1: Offline / Anonymous
+                if (!uiState.isAccountSignedIn) {
                     item {
                         AmniSectionCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
@@ -255,7 +256,7 @@ fun CommunityHubScreen(
                                     )
                                 }
                                 Text(
-                                    text = "AmniQuest stays offline-first by default. Sign in and enable Cloud Sync in Settings to join official topic circles or private invite-only accountability groups.",
+                                    text = "AmniQuest stays offline-first by default. Sign in with your Al-Haq Studio account and activate Cloud & Community Pass to join official topic circles or private invite-only accountability groups.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -271,6 +272,86 @@ fun CommunityHubScreen(
                                     ) {
                                         Text("Settings")
                                     }
+                                }
+                            }
+                        }
+                    }
+                    return@LazyColumn
+                }
+
+                // Guard 1.5: AmniQuest Cloud & Community Subscription Gate
+                if (!uiState.hasCloudAccess) {
+                    item {
+                        AmniSectionCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Lock, contentDescription = null)
+                                    Text(
+                                        text = "Cloud & Community Pass Required",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = "Private Accountability Circles, Official Topic Circles, check-in sharing, and Cloud Sync require an active AmniQuest Cloud & Community subscription ($2.99/mo or $24.99/yr). All offline launcher, blocker, quest, and local backup features remain free forever.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AmniPrimaryButton(
+                                        text = "View Plans",
+                                        onClick = { navController.navigate(RootRoute.Store.route) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedButton(
+                                        enabled = !uiState.entitlementLoading,
+                                        onClick = { viewModel.refreshEntitlementStatus() },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(if (uiState.entitlementLoading) "Refreshing..." else "Refresh Status")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    return@LazyColumn
+                }
+
+                // Guard 1.75: Cloud Sync Toggled Off in Settings
+                if (!uiState.isSignedInAndSynced) {
+                    item {
+                        AmniSectionCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Lock, contentDescription = null)
+                                    Text(
+                                        text = "Cloud Sync is Turned Off",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = "Enable Cloud & Sync in Settings to participate in Official Topic Circles and Accountability Groups.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedButton(
+                                    onClick = { navController.navigate(RootRoute.SettingsScreen.route) },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Open Settings")
                                 }
                             }
                         }

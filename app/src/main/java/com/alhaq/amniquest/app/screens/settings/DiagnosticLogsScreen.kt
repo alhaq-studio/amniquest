@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import com.alhaq.amniquest.app.navigation.RootRoute
 import com.alhaq.amniquest.app.screens.account.shareCrashLog
 import com.alhaq.amniquest.app.screens.components.AmniBadge
 import com.alhaq.amniquest.app.screens.components.AmniFilterChip
@@ -151,6 +153,17 @@ fun DiagnosticLogsScreen(navController: NavController) {
                         onClick = { selectedFilter = filter }
                     )
                 }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    navController.navigate("${RootRoute.FeedbackHub.route}bug_crash")
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text("Review & Submit Bug / Crash Report")
             }
 
             if (filtered.isEmpty()) {

@@ -571,6 +571,7 @@ class UserRepository @Inject constructor(
             .edit { remove("key") }
         context.getSharedPreferences("supabase_auth_pr", Context.MODE_PRIVATE)
             .edit { clear() }
+        com.alhaq.amniquest.billing.EntitlementRepository.clearCachedPrefs(context)
 
         cloudSyncEnabledState.value = false
         linkedGoogleEmailState.value = ""

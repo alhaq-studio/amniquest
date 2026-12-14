@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.alhaq.amniquest.app.screens.account.shareCrashLog
 import com.alhaq.amniquest.auth.GoogleAuthProvider
 import com.alhaq.amniquest.auth.GoogleSupabaseAuthHelper
 import com.alhaq.amniquest.backed.repositories.AppWidgetConfigDao
@@ -16,6 +15,8 @@ import com.alhaq.amniquest.backed.repositories.UserRepository
 import com.alhaq.amniquest.backed.triggerProfileSync
 import com.alhaq.amniquest.backed.triggerQuestSync
 import com.alhaq.amniquest.backed.triggerStatsSync
+import com.alhaq.amniquest.billing.BillingManager
+import com.alhaq.amniquest.billing.EntitlementRepository
 import com.alhaq.amniquest.core.Supabase
 import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.serialization.json.JsonObject
@@ -48,7 +49,9 @@ class SettingsViewModel @Inject constructor(
     private val questRepository: QuestRepository,
     private val statsRepository: StatsRepository,
     private val widgetConfigDao: AppWidgetConfigDao,
-    val googleAuthProvider: GoogleAuthProvider
+    val googleAuthProvider: GoogleAuthProvider,
+    private val billingManager: BillingManager,
+    private val entitlementRepository: EntitlementRepository
 ) : AndroidViewModel(application) {
 
     val userInfo: UserInfo get() = userRepository.userInfo
@@ -59,6 +62,11 @@ class SettingsViewModel @Inject constructor(
     val isCloudSyncEnabled = userRepository.cloudSyncEnabledState
     val linkedGoogleEmail = userRepository.linkedGoogleEmailState
     val isGoogleAuthSupported: Boolean get() = googleAuthProvider.isSupported
+    val entitlementState = entitlementRepository.entitlementState
+
+    fun refreshCloudEntitlement() {
+        billingManager.refreshPurchases()
+    }
 
     fun linkWithGoogle(activityContext: Context, onComplete: (Result<String>) -> Unit) {
         viewModelScope.launch {
@@ -74,6 +82,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setCloudSyncEnabled(enabled: Boolean): Boolean {
+        if (enabled && !entitlementRepository.entitlementState.value.hasCloudAccess) {
+            return false
+        }
         val updated = userRepository.setCloudSyncEnabled(enabled)
         if (!enabled) {
             com.alhaq.amniquest.backed.cancelAllCloudSyncWork(getApplication())
@@ -252,6 +263,15 @@ class SettingsViewModel @Inject constructor(
             try {
                 val sessionId = if (!userRepository.userInfo.isAnonymous) Supabase.awaitSession() else null
                 if (!userRepository.userInfo.isAnonymous && !sessionId.isNullOrBlank()) {
+                    val ent = if (entitlementRepository.entitlementState.value.hasCloudAccess) {
+                        entitlementRepository.entitlementState.value
+                    } else {
+                        entitlementRepository.refreshFromServer()
+                    }
+                    if (!ent.hasCloudAccess) {
+                        onComplete(false)
+                        return@launch
+                    }
                     userRepository.setCloudSyncEnabled(true)
                     triggerProfileSync(getApplication(), true)
                     triggerQuestSync(getApplication(), true)
@@ -306,6 +326,7 @@ class SettingsViewModel @Inject constructor(
     fun logOut(mode: LogoutMode = LogoutMode.KEEP_LOCAL_DATA, onLoggedOut: () -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             userRepository.signOut(mode)
+            entitlementRepository.clearForSignOut()
             googleAuthProvider.signOutGoogle(getApplication())
             withContext(Dispatchers.Main) {
                 onLoggedOut()
@@ -343,16 +364,13 @@ class SettingsViewModel @Inject constructor(
                     LogoutMode.KEEP_LOCAL_DATA
                 }
                 userRepository.signOut(mode = logoutMode, flushBeforeSignOut = false)
+                entitlementRepository.clearForSignOut()
                 googleAuthProvider.signOutGoogle(getApplication())
             }
             withContext(Dispatchers.Main) {
                 onComplete(result)
             }
         }
-    }
-
-    fun onShareCrashLog() {
-        shareCrashLog(getApplication())
     }
 
     // Section 2: Launcher & App Drawer Controls

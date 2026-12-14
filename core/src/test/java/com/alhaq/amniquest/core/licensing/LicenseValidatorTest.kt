@@ -267,5 +267,92 @@ class LicenseValidatorTest {
         // Invalid unpadded length (mod 4 == 1)
         assertNull(LicenseValidator.verifyLicense("A.$zeroP1363", testKeyring))
     }
+
+    @Test
+    fun verifyLicense_appScopedAmniQuestKey_acceptsAmniQuestAndRejectsAmniShield() {
+        val payload = LicensePayload(
+            email = "quest@alhaq.studio",
+            type = "premium",
+            expires = System.currentTimeMillis() + 86_400_000L,
+            user_id = "user-quest-1",
+            app = LicenseValidator.APP_AMNIQUEST_CLOUD,
+            version = 1
+        )
+        val payloadBytes = json.encodeToString(payload).toByteArray(Charsets.UTF_8)
+        val token = "${Base64.getEncoder().encodeToString(payloadBytes)}.${Base64.getEncoder().encodeToString(signPayloadDer(payloadBytes))}"
+
+        val verified = LicenseValidator.verifyLicense(
+            token,
+            testKeyring,
+            expectedApp = LicenseValidator.APP_AMNIQUEST_CLOUD
+        )
+        assertNotNull(verified)
+        assertEquals(LicenseValidator.APP_AMNIQUEST_CLOUD, verified?.app)
+
+        assertNull(
+            LicenseValidator.verifyLicense(
+                token,
+                testKeyring,
+                expectedApp = LicenseValidator.APP_AMNISHIELD_PRO
+            )
+        )
+    }
+
+    @Test
+    fun verifyLicense_appScopedAmniShieldKey_rejectedForAmniQuestCloud() {
+        val payload = LicensePayload(
+            email = "shield@alhaq.studio",
+            type = "premium",
+            expires = System.currentTimeMillis() + 86_400_000L,
+            user_id = "user-shield-1",
+            app = LicenseValidator.APP_AMNISHIELD_PRO,
+            version = 1
+        )
+        val payloadBytes = json.encodeToString(payload).toByteArray(Charsets.UTF_8)
+        val token = "${Base64.getEncoder().encodeToString(payloadBytes)}.${Base64.getEncoder().encodeToString(signPayloadDer(payloadBytes))}"
+
+        assertNotNull(
+            LicenseValidator.verifyLicense(
+                token,
+                testKeyring,
+                expectedApp = LicenseValidator.APP_AMNISHIELD_PRO
+            )
+        )
+        assertNull(
+            LicenseValidator.verifyLicense(
+                token,
+                testKeyring,
+                expectedApp = LicenseValidator.APP_AMNIQUEST_CLOUD
+            )
+        )
+    }
+
+    @Test
+    fun verifyLicense_legacyUnscopedKey_acceptedForAmniShieldAndRejectedForAmniQuestCloud() {
+        val payload = LicensePayload(
+            email = "legacy@alhaq.studio",
+            type = "premium",
+            expires = System.currentTimeMillis() + 86_400_000L,
+            app = null,
+            version = 1
+        )
+        val payloadBytes = json.encodeToString(payload).toByteArray(Charsets.UTF_8)
+        val token = "${Base64.getEncoder().encodeToString(payloadBytes)}.${Base64.getEncoder().encodeToString(signPayloadDer(payloadBytes))}"
+
+        assertNotNull(
+            LicenseValidator.verifyLicense(
+                token,
+                testKeyring,
+                expectedApp = LicenseValidator.APP_AMNISHIELD_PRO
+            )
+        )
+        assertNull(
+            LicenseValidator.verifyLicense(
+                token,
+                testKeyring,
+                expectedApp = LicenseValidator.APP_AMNIQUEST_CLOUD
+            )
+        )
+    }
 }
 

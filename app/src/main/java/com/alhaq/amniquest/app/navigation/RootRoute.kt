@@ -40,6 +40,7 @@ sealed class RootRoute(val route: String) {
     data object StatsHub : RootRoute("stats_hub/")
     data object CommunityHub : RootRoute("community_hub/")
     data object DiagnosticLogs : RootRoute("diagnostic_logs/")
+    data object FeedbackHub : RootRoute("feedback_hub/")
     data object SettingsScreen : RootRoute("settings_screen/")
 }
 

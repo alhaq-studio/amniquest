@@ -12,6 +12,7 @@ import com.alhaq.amniquest.backed.repositories.PresetNudgeCode
 import com.alhaq.amniquest.backed.repositories.ProfileAvatarManager
 import com.alhaq.amniquest.backed.repositories.QuestRepository
 import com.alhaq.amniquest.backed.repositories.UserRepository
+import com.alhaq.amniquest.billing.BillingManager
 import com.alhaq.amniquest.core.Supabase
 import com.alhaq.amniquest.core.utils.PinVerifyResult
 import com.alhaq.amniquest.core.utils.SupervisionManager
@@ -30,6 +31,9 @@ import javax.inject.Inject
 
 data class CommunityHubUiState(
     val isLoading: Boolean = false,
+    val isAccountSignedIn: Boolean = false,
+    val hasCloudAccess: Boolean = false,
+    val entitlementLoading: Boolean = false,
     val isSignedInAndSynced: Boolean = false,
     val isOnlineAndReady: Boolean = false,
     val isOfficialCirclesReady: Boolean = false,
@@ -59,7 +63,8 @@ class CommunityHubViewModel @Inject constructor(
     application: Application,
     private val communityRepository: CommunityRepository,
     private val userRepository: UserRepository,
-    private val questRepository: QuestRepository
+    private val questRepository: QuestRepository,
+    private val billingManager: BillingManager
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(
@@ -70,15 +75,35 @@ class CommunityHubViewModel @Inject constructor(
     val uiState: StateFlow<CommunityHubUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            var lastAccess = billingManager.entitlementState.value.hasCloudAccess
+            billingManager.entitlementState.collect { ent ->
+                val changed = ent.hasCloudAccess != lastAccess
+                lastAccess = ent.hasCloudAccess
+                _uiState.value = _uiState.value.copy(
+                    hasCloudAccess = ent.hasCloudAccess,
+                    entitlementLoading = ent.isLoading
+                )
+                if (changed && ent.hasCloudAccess) {
+                    refreshAll()
+                }
+            }
+        }
         refreshAll()
+    }
+
+    fun refreshEntitlementStatus() {
+        billingManager.refreshPurchases()
     }
 
     fun refreshAll() {
         val ctx = getApplication<Application>()
         val sup = SupervisionManager.getState(ctx)
-        val signedInAndSynced = !userRepository.userInfo.isAnonymous && userRepository.isCloudSyncEnabled()
-        val ready = communityRepository.isCloudCommunityReady(ctx)
-        val officialReady = communityRepository.isOfficialCirclesCloudReady(ctx)
+        val accountSignedIn = !userRepository.userInfo.isAnonymous
+        val ent = billingManager.entitlementState.value
+        val signedInAndSynced = accountSignedIn && userRepository.isCloudSyncEnabled()
+        val ready = ent.hasCloudAccess && communityRepository.isCloudCommunityReady(ctx)
+        val officialReady = ent.hasCloudAccess && communityRepository.isOfficialCirclesCloudReady(ctx)
 
         viewModelScope.launch {
             val cached = communityRepository.getCachedGroups()
@@ -89,6 +114,9 @@ class CommunityHubViewModel @Inject constructor(
 
             _uiState.value = _uiState.value.copy(
                 supervision = sup,
+                isAccountSignedIn = accountSignedIn,
+                hasCloudAccess = ent.hasCloudAccess,
+                entitlementLoading = ent.isLoading,
                 isSignedInAndSynced = signedInAndSynced,
                 isOnlineAndReady = ready,
                 isOfficialCirclesReady = officialReady,
@@ -96,7 +124,7 @@ class CommunityHubViewModel @Inject constructor(
                 localQuests = quests,
                 officialCircles = if (sup.allowOfficialCircles) _uiState.value.officialCircles else emptyList()
             )
-            if ((!ready && !officialReady) || !sup.communityGuidelinesAccepted) {
+            if (!ent.hasCloudAccess || (!ready && !officialReady) || !sup.communityGuidelinesAccepted) {
                 return@launch
             }
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
