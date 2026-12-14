@@ -2,17 +2,23 @@ package com.alhaq.amniquest.core.utils
 
 import android.content.Context
 import android.util.Log
+import com.alhaq.amniquest.backend.TaskValidationClient
 import com.google.ai.edge.aicore.DownloadCallback
 import com.google.ai.edge.aicore.DownloadConfig
 import com.google.ai.edge.aicore.GenerationConfig
 import com.google.ai.edge.aicore.GenerativeAIException
 import com.google.ai.edge.aicore.GenerativeModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import com.alhaq.amniquest.backend.TaskValidationClient
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class LocalGeminiNanoValidator(private val context: Context) {
+@Singleton
+class PlayGeminiNanoValidatorProvider @Inject constructor(
+    @ApplicationContext private val context: Context
+) : GeminiNanoValidator {
 
     private var generativeModel: GenerativeModel? = null
     private var isPrepared = false
@@ -45,7 +51,6 @@ class LocalGeminiNanoValidator(private val context: Context) {
             }
 
             val downloadConfig = DownloadConfig(downloadCallback)
-
             val generationConfig = GenerationConfig.Builder().build()
 
             generativeModel = GenerativeModel(
@@ -72,11 +77,11 @@ class LocalGeminiNanoValidator(private val context: Context) {
         }
     }
 
-    fun isAvailable(): Boolean {
+    override fun isAvailable(): Boolean {
         return generativeModel != null && isPrepared
     }
 
-    suspend fun validateTaskLocally(
+    override suspend fun validateTaskLocally(
         taskDescription: String,
         detectedFeatures: List<String>
     ): TaskValidationClient.ValidationResult {

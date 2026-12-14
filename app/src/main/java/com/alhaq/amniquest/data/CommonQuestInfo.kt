@@ -158,13 +158,19 @@ interface QuestDao {
 }
 
 @Database(
-    entities = [CommonQuestInfo::class],
-    version = 3,
+    entities = [
+        CommonQuestInfo::class,
+        AccountabilityGroupCache::class,
+        QuestGroupLink::class,
+        PendingCheckinOutbox::class
+    ],
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(BaseQuestConverter::class)
 abstract class QuestDatabase : RoomDatabase() {
     abstract fun questDao(): QuestDao
+    abstract fun communityDao(): CommunityDao
 
     companion object {
         val MIGRATION_2_3 = object : Migration(2, 3) {
@@ -178,6 +184,20 @@ abstract class QuestDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE CommonQuestInfo ADD COLUMN focusDurationMinutes INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE CommonQuestInfo ADD COLUMN focusDailyDeltaMinutes INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE CommonQuestInfo ADD COLUMN focusTargetMinutes INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `AccountabilityGroupCache` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `myRole` TEXT NOT NULL, `memberCount` INTEGER NOT NULL, `nudgesMuted` INTEGER NOT NULL, `updatedAtMs` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `QuestGroupLink` (`questId` TEXT NOT NULL, `groupId` TEXT NOT NULL, `sharedLabel` TEXT NOT NULL, `shareEnabled` INTEGER NOT NULL, `updatedAtMs` INTEGER NOT NULL, PRIMARY KEY(`questId`, `groupId`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `PendingCheckinOutbox` (`clientEventId` TEXT NOT NULL, `groupId` TEXT NOT NULL, `questId` TEXT NOT NULL, `questLabel` TEXT NOT NULL, `status` TEXT NOT NULL, `streak` INTEGER NOT NULL, `checkinDate` TEXT NOT NULL, `attemptCount` INTEGER NOT NULL, `createdAtMs` INTEGER NOT NULL, PRIMARY KEY(`clientEventId`))"
+                )
             }
         }
     }
@@ -196,7 +216,7 @@ object QuestModule {
                 QuestDatabase::class.java,
                 "quest_database"
             )
-            .addMigrations(QuestDatabase.MIGRATION_2_3)
+            .addMigrations(QuestDatabase.MIGRATION_2_3, QuestDatabase.MIGRATION_3_4)
             .fallbackToDestructiveMigration(true)
             .build()
     }
@@ -205,6 +225,12 @@ object QuestModule {
     @Provides
     fun provideQuestDao(db: QuestDatabase): QuestDao {
         return db.questDao()
+    }
+
+    @Singleton
+    @Provides
+    fun provideCommunityDao(db: QuestDatabase): CommunityDao {
+        return db.communityDao()
     }
 
     @Provides

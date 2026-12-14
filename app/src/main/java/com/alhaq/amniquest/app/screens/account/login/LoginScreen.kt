@@ -65,6 +65,9 @@ fun LoginScreen(viewModel: LoginViewModel = viewModel(), onLoginSucess: ()->Unit
 
     val email by viewModel.email.collectAsState()
     val password by viewModel.password.collectAsState()
+    val otpCode by viewModel.otpCode.collectAsState()
+    val isEmailOtpMode by viewModel.isEmailOtpMode.collectAsState()
+    val emailOtpSent by viewModel.emailOtpSent.collectAsState()
     val isEmailValid = viewModel.isEmailValid()
     val errorMessage by viewModel.errorMessage.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
@@ -146,73 +149,197 @@ fun LoginScreen(viewModel: LoginViewModel = viewModel(), onLoginSucess: ()->Unit
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Password field
+            // Email field
             OutlinedTextField(
-                value = password,
-                onValueChange = { viewModel.onPasswordChanged(it) },
-                label = { Text("Password") },
+                value = email,
+                onValueChange = { viewModel.onEmailChanged(it) },
+                label = { Text("Email") },
                 singleLine = true,
+                enabled = !(isEmailOtpMode && emailOtpSent),
                 modifier = Modifier.fillMaxWidth(),
-                visualTransformation = if (isPasswordVisible)
-                    VisualTransformation.None
-                else
-                    PasswordVisualTransformation(),
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Email,
+                        contentDescription = null
+                    )
+                },
                 keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done
+                    keyboardType = KeyboardType.Email,
+                    imeAction = if (isEmailOtpMode) ImeAction.Done else ImeAction.Next
                 ),
                 keyboardActions = KeyboardActions(
-                    onDone = {
-                        focusManager.clearFocus()
-                    }
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                    onDone = { focusManager.clearFocus() }
                 ),
-                trailingIcon = {
-                    IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
-                        Icon(
-                            painter = if (isPasswordVisible)
-                                painterResource(id = R.drawable.baseline_visibility_off_24)
-                            else
-                                painterResource(id = R.drawable.baseline_visibility_24),
-                            contentDescription = if (isPasswordVisible)
-                                "Hide password"
-                            else
-                                "Show password"
-                        )
-                    }
-                },
-                isError = errorMessage != null && password.isBlank()
+                isError = errorMessage != null && email.isBlank() || (email.isNotBlank() && !isEmailValid)
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Forgot password
-            TextButton(
-                onClick = {
-                    authStep.value = AuthStep.FORGOT_PASSWORD
-                },
-                modifier = Modifier.align(Alignment.End)
-            ) {
-                Text("Forgot password?")
-            }
+            if (!isEmailOtpMode) {
+                // Password field
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { viewModel.onPasswordChanged(it) },
+                    label = { Text("Password") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = if (isPasswordVisible)
+                        VisualTransformation.None
+                    else
+                        PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            focusManager.clearFocus()
+                        }
+                    ),
+                    trailingIcon = {
+                        IconButton(onClick = { isPasswordVisible = !isPasswordVisible }) {
+                            Icon(
+                                painter = if (isPasswordVisible)
+                                    painterResource(id = R.drawable.baseline_visibility_off_24)
+                                else
+                                    painterResource(id = R.drawable.baseline_visibility_24),
+                                contentDescription = if (isPasswordVisible)
+                                    "Hide password"
+                                else
+                                    "Show password"
+                            )
+                        }
+                    },
+                    isError = errorMessage != null && password.isBlank()
+                )
 
-            Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-            Button(
-                onClick = {
-                    viewModel.signIn(
-                        onSuccess = onLoginSucess,
+                // Forgot password
+                TextButton(
+                    onClick = {
+                        authStep.value = AuthStep.FORGOT_PASSWORD
+                    },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text("Forgot password?")
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Button(
+                    onClick = {
+                        viewModel.signIn(
+                            onSuccess = onLoginSucess,
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth(),
+                    enabled = !isLoading
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                        )
+                    } else {
+                        Text("Continue")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedButton(
+                    onClick = { viewModel.setEmailOtpMode(true) },
+                    enabled = !isLoading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Email,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
                     )
-                },
-                modifier = Modifier
-                    .fillMaxWidth(),
-                enabled = !isLoading
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Sign in with Email Code (OTP)")
+                }
+            } else {
+                if (emailOtpSent) {
+                    Text(
+                        text = "Enter the 6-digit code sent to ${email.trim()} (check spam if not in inbox).",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(bottom = 12.dp)
                     )
+                    OutlinedTextField(
+                        value = otpCode,
+                        onValueChange = { viewModel.onOtpCodeChanged(it) },
+                        label = { Text("6-Digit Code") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { focusManager.clearFocus() }
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TextButton(
+                            onClick = { viewModel.setEmailOtpMode(true) },
+                            enabled = !isLoading
+                        ) {
+                            Text("Change Email")
+                        }
+                        TextButton(
+                            onClick = { viewModel.sendEmailLoginOtp() },
+                            enabled = !isLoading
+                        ) {
+                            Text("Resend Code")
+                        }
+                    }
                 } else {
-                    Text("Continue")
+                    Text(
+                        text = "We will email you a 6-digit one-time code to sign in without a password.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 16.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(
+                    onClick = {
+                        if (emailOtpSent) {
+                            viewModel.verifyEmailLoginOtp(onSuccess = onLoginSucess)
+                        } else {
+                            viewModel.sendEmailLoginOtp()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isLoading
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                        )
+                    } else {
+                        Text(if (emailOtpSent) "Verify & Sign In" else "Send 6-Digit Code")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                TextButton(
+                    onClick = { viewModel.setEmailOtpMode(false) },
+                    enabled = !isLoading
+                ) {
+                    Text("Use Password Instead")
                 }
             }
 

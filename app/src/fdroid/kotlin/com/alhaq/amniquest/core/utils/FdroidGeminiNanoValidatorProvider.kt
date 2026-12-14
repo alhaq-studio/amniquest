@@ -1,17 +1,19 @@
 package com.alhaq.amniquest.core.utils
 
-import android.content.Context
 import com.alhaq.amniquest.backend.TaskValidationClient
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * FOSS stub for F-Droid builds where proprietary Google AICore dependencies are excluded.
  * Callers automatically fall back to local on-device SigLIP 2 ONNX vision classification.
  */
-class LocalGeminiNanoValidator(@Suppress("UNUSED_PARAMETER") private val context: Context) {
+@Singleton
+class FdroidGeminiNanoValidatorProvider @Inject constructor() : GeminiNanoValidator {
 
-    fun isAvailable(): Boolean = false
+    override fun isAvailable(): Boolean = false
 
-    suspend fun validateTaskLocally(
+    override suspend fun validateTaskLocally(
         taskDescription: String,
         detectedFeatures: List<String>
     ): TaskValidationClient.ValidationResult {

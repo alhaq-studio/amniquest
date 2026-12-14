@@ -1,0 +1,6 @@
+AmniQuest v0.0.2 - Community Hub
+
+- [NEW] Community Hub: invite-only circles (metadata check-ins, preset nudges, zero-script quest recommendations; no chat or photos) & Official Topic Circles (Digital Detox, aggregate-only stats).
+- [NEW] Supervision PIN, age-gate defaults, Community Settings, group Edit/Mute, and 15-min FOSS polling.
+- [SECURITY] AmniQuest-only cloud deletion and hardened RLS/RPCs.
+- [FIXED] BootReceiver crash and profile sync edge cases.

@@ -251,6 +251,18 @@ object ProfileAvatarManager {
         }
     }
 
+    suspend fun deleteRemoteAvatar(context: Context, userId: String): Boolean {
+        return try {
+            Supabase.supabase.storage
+                .from(AVATAR_BUCKET)
+                .delete(getRemoteObjectPath(userId))
+            true
+        } catch (e: Throwable) {
+            AppDiagnosticLogger.logWarning(TAG, "Remote avatar delete skipped: ${sanitizeProfileError(e)}", e, context)
+            false
+        }
+    }
+
     /**
      * Strips Supabase URL/Headers/JWT secrets and maps technical errors to user-safe messages.
      */

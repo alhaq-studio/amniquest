@@ -60,6 +60,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.widthIn
+import com.alhaq.amniquest.app.screens.components.FormFactorPreviews
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
@@ -136,6 +139,8 @@ fun HomeLayoutContent(
 ) {
     val layout = customizationInfo.homeLayout
     var frameCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val isWideScreen = screenWidthDp >= 600
 
     Column(
         modifier = Modifier
@@ -144,17 +149,25 @@ fun HomeLayoutContent(
             .padding(
                 bottom = WindowInsets.navigationBars.asPaddingValues()
                     .calculateBottomPadding() + 8.dp
-            )
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (customizationInfo.showCoins || customizationInfo.showStreak) {
-            TopBarActions(
-                coins = coins,
-                streak = streak,
-                isCoinsVisible = customizationInfo.showCoins,
-                isStreakVisible = customizationInfo.showStreak,
-                onCoinsClick = onCoinsClick,
-                onStreakClick = onStreakClick
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (isWideScreen) Modifier.widthIn(max = 840.dp) else Modifier),
+                contentAlignment = Alignment.Center
+            ) {
+                TopBarActions(
+                    coins = coins,
+                    streak = streak,
+                    isCoinsVisible = customizationInfo.showCoins,
+                    isStreakVisible = customizationInfo.showStreak,
+                    onCoinsClick = onCoinsClick,
+                    onStreakClick = onStreakClick
+                )
+            }
         }
 
         // Bounded display frame for widget, clock, quests, and shortcuts
@@ -162,8 +175,10 @@ fun HomeLayoutContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .then(if (isWideScreen) Modifier.widthIn(max = 840.dp) else Modifier)
                 .clipToBounds()
-                .onGloballyPositioned { frameCoords = it }
+                .onGloballyPositioned { frameCoords = it },
+            contentAlignment = Alignment.TopCenter
         ) {
             when (layout) {
                 "Light Split" -> LightSplitLayout(
@@ -264,14 +279,43 @@ fun HomeLayoutContent(
                     quests = quests,
                     remainingTodayCount = remainingTodayCount,
                     shortcuts = shortcuts,
-                    showDefaultLauncherBanner = showDefaultLauncherBanner,
                     onClockClick = onClockClick,
                     onClockLongClick = onClockLongClick,
                     onAddQuestsClick = onAddQuestsClick,
                     onExpandQuestsClick = onExpandQuestsClick,
-                    onAddShortcutsClick = onAddShortcutsClick,
-                    onDefaultLauncherClick = onDefaultLauncherClick
+                    onAddShortcutsClick = onAddShortcutsClick
                 )
+            }
+        }
+
+        if (showDefaultLauncherBanner) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (isWideScreen) Modifier.widthIn(max = 840.dp) else Modifier)
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clickable(onClick = onDefaultLauncherClick)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.baseline_info_24),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = "Set AmniQuest as your default launcher for the best experience",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
 
@@ -338,9 +382,11 @@ private fun HomeBottomDock(
         MaterialTheme.colorScheme.primary // Add Quest
     )
 
+    val isWideScreen = LocalConfiguration.current.screenWidthDp >= 600
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (isWideScreen) Modifier.widthIn(max = 600.dp) else Modifier)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         shape = dockShape,
         color = dockColor,
@@ -742,13 +788,11 @@ private fun ClassicLayout(
     quests: List<HomeQuestDisplayItem>,
     remainingTodayCount: Int,
     shortcuts: List<HomeShortcutDisplayItem>,
-    showDefaultLauncherBanner: Boolean,
     onClockClick: () -> Unit,
     onClockLongClick: () -> Unit,
     onAddQuestsClick: () -> Unit,
     onExpandQuestsClick: () -> Unit,
-    onAddShortcutsClick: () -> Unit,
-    onDefaultLauncherClick: () -> Unit
+    onAddShortcutsClick: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -777,25 +821,6 @@ private fun ClassicLayout(
                         QuestRowStandard(quest = quest, fontSizeSp = info.questItemSizeSp)
                     }
                     QuestsEmptyOrExpandFooter(false, remainingTodayCount, onAddQuestsClick, onExpandQuestsClick)
-                }
-            }
-            if (showDefaultLauncherBanner) {
-                Spacer(Modifier.size(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable(onClick = onDefaultLauncherClick)
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.baseline_info_24),
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        text = "Set AmniQuest as your default launcher for the best experience",
-                        fontSize = 14.sp
-                    )
                 }
             }
         }
@@ -1455,3 +1480,38 @@ private fun GlassAuraLayout(
         }
     }
 }
+
+@FormFactorPreviews
+@Composable
+fun HomeLayoutContentPreview() {
+    MaterialTheme {
+        HomeLayoutContent(
+            customizationInfo = CustomizationInfo(),
+            timeText = "10:42 AM",
+            coins = 120,
+            streak = 5,
+            quests = listOf(
+                HomeQuestDisplayItem("1", "Morning Meditation", false, false, false, true, {}, {}),
+                HomeQuestDisplayItem("2", "Read 20 Pages", true, false, false, false, {}, {})
+            ),
+            remainingTodayCount = 2,
+            shortcuts = listOf(
+                HomeShortcutDisplayItem("Camera", {}, {}),
+                HomeShortcutDisplayItem("Notes", {}, {})
+            ),
+            sidePanelItems = emptyList(),
+            showDefaultLauncherBanner = false,
+            onCoinsClick = {},
+            onStreakClick = {},
+            onClockClick = {},
+            onClockLongClick = {},
+            onAddQuestsClick = {},
+            onExpandQuestsClick = {},
+            onAddShortcutsClick = {},
+            onDefaultLauncherClick = {},
+            onSettingsClick = {},
+            onSwipeUpClick = {}
+        )
+    }
+}
+

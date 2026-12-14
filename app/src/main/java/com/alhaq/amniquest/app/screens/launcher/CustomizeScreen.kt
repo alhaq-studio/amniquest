@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalConfiguration
+import com.alhaq.amniquest.app.screens.components.FormFactorPreviews
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -359,35 +362,46 @@ fun CustomizeScreen(
                 SnackbarHost(hostState = snackbarHostState)
             },
         ) { paddingValues ->
-            Column(
+            val screenWidthDp = LocalConfiguration.current.screenWidthDp
+            val isWideScreen = screenWidthDp >= 600
+
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(paddingValues)
+                    .padding(paddingValues),
+                contentAlignment = Alignment.TopCenter
             ) {
-                CategorySelector(
-                    selectedCategory = viewModel.selectedCategory,
-                    info = info,
-                    onCategorySelected = { viewModel.selectCategory(it) }
-                )
-
-                // Pinned compact preview card (stays visible while scrolling controls below)
-                CategoryPreviewCard(
-                    category = viewModel.selectedCategory,
-                    customizationInfo = info,
-                    fallbackTheme = currentTheme.value,
-                    onShowWidget = { viewModel.updateCustomization { copy(showWidget = true) } },
-                    onShowClock = { viewModel.updateCustomization { copy(showClock = true) } },
-                    onFullScreenPreview = { isFullScreenPreview = true },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                )
-
-                LazyColumn(
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .fillMaxSize()
+                        .then(if (isWideScreen) Modifier.widthIn(max = 960.dp) else Modifier)
                 ) {
+                    CategorySelector(
+                        selectedCategory = viewModel.selectedCategory,
+                        info = info,
+                        onCategorySelected = { viewModel.selectCategory(it) }
+                    )
+
+                    // Pinned compact preview card (stays visible while scrolling controls below)
+                    CategoryPreviewCard(
+                        category = viewModel.selectedCategory,
+                        customizationInfo = info,
+                        fallbackTheme = currentTheme.value,
+                        onShowWidget = { viewModel.updateCustomization { copy(showWidget = true) } },
+                        onShowClock = { viewModel.updateCustomization { copy(showClock = true) } },
+                        onFullScreenPreview = { isFullScreenPreview = true },
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .then(if (isWideScreen) Modifier.widthIn(max = 540.dp).align(Alignment.CenterHorizontally) else Modifier)
+                    )
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                     when (viewModel.selectedCategory) {
                         CustomizeCategory.THEME -> {
                             items(viewModel.purchasedThemes) { themeKey ->
@@ -595,23 +609,24 @@ fun CustomizeScreen(
                     }
                 )
             }
-        }
 
-        AnimatedVisibility(
-            visible = isFullScreenPreview,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            FullScreenHomePreviewOverlay(
-                customizationInfo = previewOverrideInfo ?: info,
-                fallbackTheme = currentTheme.value,
-                onDismiss = {
-                    isFullScreenPreview = false
-                    previewOverrideInfo = null
-                }
-            )
+            AnimatedVisibility(
+                visible = isFullScreenPreview,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                FullScreenHomePreviewOverlay(
+                    customizationInfo = previewOverrideInfo ?: info,
+                    fallbackTheme = currentTheme.value,
+                    onDismiss = {
+                        isFullScreenPreview = false
+                        previewOverrideInfo = null
+                    }
+                )
+            }
         }
     }
+}
 }
 
 @Composable
@@ -1798,3 +1813,16 @@ private fun EquipThemeDialog(
         }
     }
 }
+
+@FormFactorPreviews
+@Composable
+fun CategorySelectorPreview() {
+    MaterialTheme {
+        CategorySelector(
+            selectedCategory = CustomizeCategory.THEME,
+            info = CustomizationInfo(),
+            onCategorySelected = {}
+        )
+    }
+}
+

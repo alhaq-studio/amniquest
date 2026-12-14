@@ -23,9 +23,12 @@ import com.alhaq.amniquest.BuildConfig
 import com.alhaq.amniquest.app.screens.game.handleStreakFreezers
 import com.alhaq.amniquest.app.screens.game.rewardUserForQuestCompl
 import com.alhaq.amniquest.app.screens.game.showStreakUpDialog
+import com.alhaq.amniquest.backed.repositories.CommunityRepositoryEntryPoint
 import com.alhaq.amniquest.backed.repositories.QuestRepository
 import com.alhaq.amniquest.backed.repositories.StatsRepository
 import com.alhaq.amniquest.backed.repositories.UserRepository
+import com.alhaq.amniquest.backed.triggerCommunitySync
+import dagger.hilt.android.EntryPointAccessors
 import com.alhaq.amniquest.core.utils.managers.QuestHelper
 import com.alhaq.amniquest.core.utils.scheduleDailyNotification
 import com.alhaq.amniquest.data.CommonQuestInfo
@@ -213,6 +216,24 @@ class HomeScreenViewModel @Inject constructor(
                 )
             )
             rewardUserForQuestCompl(updated)
+            runCatching {
+                val appCtx = getApplication<Application>()
+                val communityRepo = EntryPointAccessors.fromApplication(
+                    appCtx,
+                    CommunityRepositoryEntryPoint::class.java
+                ).communityRepository()
+                val queued = communityRepo.enqueueCheckinsForQuest(
+                    context = appCtx,
+                    questId = updated.id,
+                    fallbackLabel = updated.title,
+                    status = "completed",
+                    streak = userRepository.userInfo.streak.currentStreak,
+                    checkinDate = todayDate
+                )
+                if (queued > 0) {
+                    triggerCommunitySync(appCtx)
+                }
+            }
         }
     }
 

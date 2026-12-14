@@ -39,7 +39,9 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.alhaq.amniquest.app.navigation.RootRoute
+import com.alhaq.amniquest.app.screens.account.LoginDetailsScreen
 import com.alhaq.amniquest.app.screens.account.SetupProfileScreen
+import com.alhaq.amniquest.app.screens.community.CommunityHubScreen
 import com.alhaq.amniquest.app.screens.account.UserInfoScreen
 import com.alhaq.amniquest.app.screens.etc.DocumentViewerScreen
 import com.alhaq.amniquest.app.screens.etc.ScreentimeStatsScreen
@@ -348,6 +350,9 @@ class MainActivity : FragmentActivity() {
                         composable(RootRoute.SetupProfile.route) {
                             SetupProfileScreen(navController = navController)
                         }
+                        composable(RootRoute.LoginDetails.route) {
+                            LoginDetailsScreen(navController = navController)
+                        }
                         composable(RootRoute.ShowSocials.route) {
                             ShowSocialsScreen()
                         }
@@ -360,6 +365,9 @@ class MainActivity : FragmentActivity() {
                         }
                         composable(RootRoute.StatsHub.route) {
                             StatsHubScreen(navController)
+                        }
+                        composable(RootRoute.CommunityHub.route) {
+                            CommunityHubScreen(navController)
                         }
                         composable(RootRoute.DiagnosticLogs.route) {
                             DiagnosticLogsScreen(navController)

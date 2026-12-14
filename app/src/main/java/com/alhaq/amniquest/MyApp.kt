@@ -58,11 +58,35 @@ class MyApp : Application() {
             Log.e("MyApp", "Failed to schedule weekly backup", e)
             AppDiagnosticLogger.logError("MyApp", "Failed to schedule weekly backup", e, this)
         }
+
+        try {
+            scheduleCommunityPoll()
+        } catch (e: Exception) {
+            Log.e("MyApp", "Failed to schedule community poll", e)
+            AppDiagnosticLogger.logError("MyApp", "Failed to schedule community poll", e, this)
+        }
+    }
+
+    private fun scheduleCommunityPoll() {
+        val constraints = androidx.work.Constraints.Builder()
+            .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+            .build()
+        val pollRequest = androidx.work.PeriodicWorkRequestBuilder<com.alhaq.amniquest.core.workers.CommunityPollWorker>(
+            15, java.util.concurrent.TimeUnit.MINUTES
+        ).setConstraints(constraints).build()
+        androidx.work.WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "community_hub_poll",
+            androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+            pollRequest
+        )
     }
 
     private fun scheduleWeeklyBackup() {
+        val backupStore = com.alhaq.amniquest.core.utils.LocalBackupStorage.store(this)
+        if (!backupStore.isAutoBackupEnabled()) return
+        val intervalDays = backupStore.getIntervalDays().toLong()
         val workRequest = androidx.work.PeriodicWorkRequestBuilder<com.alhaq.amniquest.core.workers.BackupWorker>(
-            7, java.util.concurrent.TimeUnit.DAYS
+            intervalDays, java.util.concurrent.TimeUnit.DAYS
         ).build()
         androidx.work.WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             "weekly_backup",

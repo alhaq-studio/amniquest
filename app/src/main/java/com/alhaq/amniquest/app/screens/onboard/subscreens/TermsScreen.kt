@@ -106,7 +106,27 @@ fun TermsScreen(isTosAccepted: MutableState<Boolean>) {
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedButton(
+                onClick = {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW).apply {
+                            data = "https://alhaq.uk/amniquest/privacy".toUri()
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        }
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "View Privacy Policy",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             Row(
                 modifier = Modifier
@@ -131,7 +151,7 @@ fun TermsScreen(isTosAccepted: MutableState<Boolean>) {
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "I agree to the Terms and Conditions",
+                    text = "I agree to the Terms of Service and Privacy Policy",
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.87f),
                     fontSize = 14.sp
                 )

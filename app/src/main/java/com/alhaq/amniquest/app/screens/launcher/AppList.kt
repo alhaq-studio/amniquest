@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalConfiguration
+import com.alhaq.amniquest.app.screens.components.FormFactorPreviews
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -159,6 +162,7 @@ fun AppList(navController: NavController, viewModel: AppListViewModel) {
     var showBottomSheet by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val showIcons = customizationInfo.showAppIcons
     val iconSizeDp = when (customizationInfo.appIconSize) {
         "Small" -> 28.dp
@@ -228,11 +232,13 @@ fun AppList(navController: NavController, viewModel: AppListViewModel) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .nestedScroll(nestedScrollConnection)
+                .nestedScroll(nestedScrollConnection),
+            contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
+                    .widthIn(max = 960.dp)
                     .consumeWindowInsets(innerPadding)
                     .padding(horizontal = 12.dp),
                 contentPadding = innerPadding,
@@ -523,10 +529,27 @@ fun AppList(navController: NavController, viewModel: AppListViewModel) {
                             }
 
                             "Grid2", "Grid3", "Grid4" -> {
-                                val columns = when (layout) {
-                                    "Grid2" -> 2
-                                    "Grid4" -> 4
-                                    else -> 3
+                                val columns = when {
+                                    screenWidthDp >= 840 -> when (layout) {
+                                        "Grid2" -> 4
+                                        "Grid4" -> 7
+                                        else -> 6
+                                    }
+                                    screenWidthDp >= 600 -> when (layout) {
+                                        "Grid2" -> 3
+                                        "Grid4" -> 6
+                                        else -> 5
+                                    }
+                                    screenWidthDp < 360 -> when (layout) {
+                                        "Grid2" -> 2
+                                        "Grid4" -> 3
+                                        else -> 2
+                                    }
+                                    else -> when (layout) {
+                                        "Grid2" -> 2
+                                        "Grid4" -> 4
+                                        else -> 3
+                                    }
                                 }
                                 val chunks = group.apps.chunked(columns)
                                 items(chunks, key = { chunk -> "${group.title}_chunk_${chunk.first().packageName}" }) { rowApps ->
@@ -715,5 +738,16 @@ fun AppList(navController: NavController, viewModel: AppListViewModel) {
                 }
             }
         }
+    }
+}
+
+@FormFactorPreviews
+@Composable
+fun AppIconViewPreview() {
+    MaterialTheme {
+        AppIconView(
+            packageName = "com.alhaq.amniquest",
+            size = 48.dp
+        )
     }
 }
