@@ -34,7 +34,9 @@ open class QuestSetupViewModel(
             ?: PendingRecommendationDraft.consumeIfMatches(integrationId)?.first
             ?: CommonQuestInfo(integration_id = integrationId)
         questInfoState.value.fromBaseQuest(resolved)
-        onQuestLoaded(resolved)
+        if (resolved.quest_json.isNotBlank()) {
+            onQuestLoaded(resolved)
+        }
     }
     fun loadQuestUpperData(commonQuestInfo: CommonQuestInfo){
         questInfoState.value.fromBaseQuest(commonQuestInfo)

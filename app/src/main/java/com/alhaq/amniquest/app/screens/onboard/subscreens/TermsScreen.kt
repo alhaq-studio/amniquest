@@ -41,7 +41,10 @@ import com.alhaq.amniquest.R
 import com.alhaq.amniquest.core.core.utils.getCurrentDate
 
 @Composable
-fun TermsScreen(isTosAccepted: MutableState<Boolean>) {
+fun TermsScreen(
+    isTosAccepted: MutableState<Boolean>,
+    onContinue: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     val isNextEnabled = remember { mutableStateOf(false) }
 
@@ -171,6 +174,7 @@ fun TermsScreen(isTosAccepted: MutableState<Boolean>) {
                         putString("date", getCurrentDate())
                         apply()
                     }
+                onContinue?.invoke()
                       },
             enabled = isNextEnabled.value,
             modifier = Modifier

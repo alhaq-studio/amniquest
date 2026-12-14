@@ -28,7 +28,8 @@ class QuestInfoState(
     initialCustomBlockedPackages: Set<String> = emptySet(),
     initialFocusDurationMinutes: Int = 0,
     initialFocusDailyDeltaMinutes: Int = 0,
-    initialFocusTargetMinutes: Int = 0
+    initialFocusTargetMinutes: Int = 0,
+    initialAutoCompleteOnWindowEnd: Boolean = false
 ) {
     var id = UUID.randomUUID().toString()
     var title by mutableStateOf(initialTitle)
@@ -49,6 +50,7 @@ class QuestInfoState(
     var focusDurationMinutes by mutableIntStateOf(initialFocusDurationMinutes)
     var focusDailyDeltaMinutes by mutableIntStateOf(initialFocusDailyDeltaMinutes)
     var focusTargetMinutes by mutableIntStateOf(initialFocusTargetMinutes)
+    var autoCompleteOnWindowEnd by mutableStateOf(initialAutoCompleteOnWindowEnd)
 
     fun effectiveStartMinute(): Int = startMinuteOfDay ?: (initialTimeRange.getOrElse(0) { 0 } * 60)
     fun effectiveEndMinute(): Int = endMinuteOfDay ?: (initialTimeRange.getOrElse(1) { 24 } * 60)
@@ -75,7 +77,8 @@ class QuestInfoState(
         customBlockedPackages = customBlockedPackages,
         focusDurationMinutes = focusDurationMinutes,
         focusDailyDeltaMinutes = focusDailyDeltaMinutes,
-        focusTargetMinutes = focusTargetMinutes
+        focusTargetMinutes = focusTargetMinutes,
+        autoCompleteOnWindowEnd = autoCompleteOnWindowEnd
     )
 
     fun fromBaseQuest(commonQuestInfo: CommonQuestInfo) {
@@ -97,5 +100,6 @@ class QuestInfoState(
         focusDurationMinutes = commonQuestInfo.focusDurationMinutes
         focusDailyDeltaMinutes = commonQuestInfo.focusDailyDeltaMinutes
         focusTargetMinutes = commonQuestInfo.focusTargetMinutes
+        autoCompleteOnWindowEnd = commonQuestInfo.autoCompleteOnWindowEnd
     }
 }

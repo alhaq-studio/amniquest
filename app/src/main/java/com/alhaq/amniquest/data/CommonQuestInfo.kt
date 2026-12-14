@@ -75,7 +75,9 @@ data class CommonQuestInfo(
     var customBlockedPackages: Set<String> = emptySet(),
     var focusDurationMinutes: Int = 0,
     var focusDailyDeltaMinutes: Int = 0,
-    var focusTargetMinutes: Int = 0
+    var focusTargetMinutes: Int = 0,
+    @Transient
+    var autoCompleteOnWindowEnd: Boolean = false
 )
 
 
@@ -164,7 +166,7 @@ interface QuestDao {
         QuestGroupLink::class,
         PendingCheckinOutbox::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(BaseQuestConverter::class)
@@ -200,6 +202,12 @@ abstract class QuestDatabase : RoomDatabase() {
                 )
             }
         }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE CommonQuestInfo ADD COLUMN autoCompleteOnWindowEnd INTEGER NOT NULL DEFAULT 0")
+            }
+        }
     }
 }
 
@@ -216,7 +224,7 @@ object QuestModule {
                 QuestDatabase::class.java,
                 "quest_database"
             )
-            .addMigrations(QuestDatabase.MIGRATION_2_3, QuestDatabase.MIGRATION_3_4)
+            .addMigrations(QuestDatabase.MIGRATION_2_3, QuestDatabase.MIGRATION_3_4, QuestDatabase.MIGRATION_4_5)
             .fallbackToDestructiveMigration(true)
             .build()
     }

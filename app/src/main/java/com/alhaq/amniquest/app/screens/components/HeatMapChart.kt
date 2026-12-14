@@ -2,6 +2,7 @@ package com.alhaq.amniquest.app.screens.quest.stats.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.toLowerCase
@@ -72,7 +74,7 @@ data class DailyQuestInfo(
 private val CELL_SIZE = 14.dp
 private val CELL_SPACING = 4.dp
 private val MONTH_SPACING = 8.dp // Space between months in the grid
-private val DAY_LABEL_WIDTH = 34.dp
+private val DAY_LABEL_WIDTH = 36.dp
 private val MONTH_LABEL_HEIGHT = 20.dp
 
 @HiltViewModel
@@ -194,15 +196,23 @@ fun HeatMapChart(
     }
     var selectedDayInfo = remember { mutableStateOf<DailyQuestInfo?>(null) }
 
-    Column(modifier = modifier) {
+    Column(
+        modifier = modifier.pointerInput(Unit) {
+            detectHorizontalDragGestures { change, _ ->
+                change.consume()
+            }
+        }
+    ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(horizontalScrollState)
+            modifier = Modifier.fillMaxWidth()
         ) {
             DayLabelsColumn()
 
-            Column {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(horizontalScrollState)
+            ) {
                 MonthLabelsRow(
                     monthLabelsData = monthLabelsData,
                     currentYear = today.year
@@ -255,7 +265,7 @@ private fun DayLabelsColumn(modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(CELL_SIZE),
-                contentAlignment = Alignment.CenterEnd
+                contentAlignment = Alignment.CenterStart
             ) {
                 Text(
                     text = day.name.take(3)
@@ -264,8 +274,9 @@ private fun DayLabelsColumn(modifier: Modifier = Modifier) {
                     fontSize = 10.sp,
                     lineHeight = 11.sp,
                     maxLines = 1,
+                    softWrap = false,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                    modifier = Modifier.padding(end = 6.dp)
+                    modifier = Modifier.padding(end = 4.dp)
                 )
             }
         }

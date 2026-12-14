@@ -109,9 +109,12 @@ fun SetDeepFocus(editQuestId:String? = null,navController: NavHostController, vi
     }
     LaunchedEffect(Unit) {
         viewModel.loadQuestUpperData(editQuestId, BaseIntegrationId.DEEP_FOCUS) {
-            val deepFocus = json.decodeFromString<DeepFocus>(it.quest_json)
-            viewModel.focusTimeConfig.value = deepFocus.focusTimeConfig
-            selectedApps.addAll(deepFocus.unrestrictedApps)
+            if (it.quest_json.isNotBlank()) {
+                runCatching { json.decodeFromString<DeepFocus>(it.quest_json) }.getOrNull()?.let { deepFocus ->
+                    viewModel.focusTimeConfig.value = deepFocus.focusTimeConfig
+                    selectedApps.addAll(deepFocus.unrestrictedApps)
+                }
+            }
         }
     }
     if (showAppSelectionDialog) {

@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -116,6 +117,7 @@ fun OnBoarderView(navController: NavHostController) {
     val selectedStarterIds = remember {
         mutableStateListOf("no-phone-morning", "gratitude-journal")
     }
+    val selectedThemeName = remember { mutableStateOf("Paper Light") }
     val isUnderConsentAge = remember { mutableStateOf<Boolean?>(null) }
     val supervisedModeEnabled = remember { mutableStateOf(false) }
     val supervisionPin = remember { mutableStateOf("") }
@@ -151,6 +153,84 @@ fun OnBoarderView(navController: NavHostController) {
                             .weight(1f)
                             .fillMaxWidth()
                     )
+                }
+            }
+        ),
+        // Step 2: Choose Light or Dark Theme Pack
+        OnboardingContent.CustomPage(
+            content = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .padding(horizontal = AmniTokens.ScreenHorizontalPadding)
+                        .padding(top = AmniTokens.ScreenHorizontalPadding),
+                    verticalArrangement = Arrangement.spacedBy(AmniTokens.SectionSpacing)
+                ) {
+                    Text(
+                        text = "Choose Your Look",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Pick your starting theme pack. You can customize layouts, widgets, and colors anytime in Customize.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val options = listOf(
+                        Triple(
+                            "Paper Light",
+                            "Light (Default)",
+                            "Light Split layout, Heat Map widget, Minimal Pill icons, Paper Grain backdrop"
+                        ),
+                        Triple(
+                            "Obsidian Bento",
+                            "Dark",
+                            "Bento Top layout, Bento Heatmap Card, Vibrant Accent icons, Bento Dark backdrop"
+                        )
+                    )
+                    options.forEach { (themeKey, title, subtitle) ->
+                        val isSelected = selectedThemeName.value == themeKey
+                        AmniSectionCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selectedThemeName.value = themeKey
+                                    viewModel.applyThemeBundle(themeKey)
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "$title — $themeKey",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = if (isSelected) "Selected" else "Select",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
             }
         ),
@@ -480,6 +560,7 @@ fun OnBoarderView(navController: NavHostController) {
         OnBoarderView(
             viewModel,
             onFinishOnboarding = {
+                viewModel.applyThemeBundle(selectedThemeName.value)
                 viewModel.seedStarterQuests(selectedStarterIds.toSet())
                 try {
                     startForegroundService(context, Intent(context, AppBlockerService::class.java))

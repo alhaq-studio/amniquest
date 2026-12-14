@@ -207,6 +207,44 @@ fun CommonSetBaseQuest(
             }
 
             if (questInfoState.isHardLock) {
+                val hasFiniteWindow = questInfoState.effectiveStartMinute() > 0 || questInfoState.effectiveEndMinute() < 1440
+                val supportsAutoConfirm = questInfoState.integrationId == com.alhaq.amniquest.data.BaseIntegrationId.DEEP_FOCUS && hasFiniteWindow
+                if (!supportsAutoConfirm && questInfoState.autoCompleteOnWindowEnd) {
+                    questInfoState.autoCompleteOnWindowEnd = false
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = supportsAutoConfirm) {
+                            questInfoState.autoCompleteOnWindowEnd = !questInfoState.autoCompleteOnWindowEnd
+                        }
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Auto-confirm when window ends",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (supportsAutoConfirm) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (supportsAutoConfirm) {
+                                "Automatically marks this focus quest complete when ($windowLabel) finishes."
+                            } else {
+                                "This quest type does not support automatic verification (requires a time-windowed Hard-Lock focus quest)."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = questInfoState.autoCompleteOnWindowEnd && supportsAutoConfirm,
+                        enabled = supportsAutoConfirm,
+                        onCheckedChange = { questInfoState.autoCompleteOnWindowEnd = it }
+                    )
+                }
+
                 Text(
                     text = "Blocking Scope",
                     style = MaterialTheme.typography.labelMedium,

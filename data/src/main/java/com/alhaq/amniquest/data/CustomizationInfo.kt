@@ -37,28 +37,28 @@ object DefaultUnlockedAssets {
 @Serializable
 data class CustomizationInfo(
     var purchasedThemes: HashSet<String> = HashSet(DefaultUnlockedAssets.themes),
-    var equippedTheme: String = "Pitch Black",
+    var equippedTheme: String = "Paper Light",
     var themeData: MutableMap<String, String> = mutableMapOf(),
 
     var purchasedWidgets: HashSet<String> = HashSet(DefaultUnlockedAssets.widgets),
     var equippedWidget: String = "Heat Map",
 
     var purchasedBackgrounds: HashSet<String> = HashSet(DefaultUnlockedAssets.backgrounds),
-    var equippedBackground: String = "Solid Minimal",
+    var equippedBackground: String = "Paper Grain",
     var bgScale: Float = 1.0f,
     var bgOffsetX: Float = 0f,
     var bgOffsetY: Float = 0f,
     var bgDim: Float = 0.2f,
 
-    var homeLayout: String = "Classic",
-    var iconPack: String = "Default",
+    var homeLayout: String = "Light Split",
+    var iconPack: String = "Minimal Pill",
     var showClock: Boolean = true,
-    var clockStyle: String = "Bold",
-    var clockSizeSp: Float = 42f,
+    var clockStyle: String = "Light",
+    var clockSizeSp: Float = 44f,
     var clockOffsetX: Float = 0f,
     var clockOffsetY: Float = 0f,
     var is24Hr: Boolean = false,
-    var textFont: String = "Default",
+    var textFont: String = "Minimal Sans",
 
     var showWidget: Boolean = true,
     var widgetScale: Float = 1.0f,

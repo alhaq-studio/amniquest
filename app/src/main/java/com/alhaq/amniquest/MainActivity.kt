@@ -58,6 +58,7 @@ import com.alhaq.amniquest.app.screens.settings.SettingsScreen
 import com.alhaq.amniquest.app.screens.onboard.subscreens.SelectApps
 import com.alhaq.amniquest.app.screens.onboard.subscreens.SelectAppsModes
 import com.alhaq.amniquest.app.screens.onboard.subscreens.ShowSocialsScreen
+import com.alhaq.amniquest.app.screens.onboard.subscreens.TermsScreen
 import com.alhaq.amniquest.app.screens.onboard.subscreens.ShowTutorial
 import com.alhaq.amniquest.app.screens.pet.TheSystemDialog
 import com.alhaq.amniquest.app.screens.quest.ListAllQuests
@@ -260,6 +261,13 @@ class MainActivity : FragmentActivity() {
                         }
                         composable(RootRoute.SettingsScreen.route) {
                             SettingsScreen(navController = navController)
+                        }
+                        composable(RootRoute.TermsScreen.route) {
+                            val isTosAccepted = remember { mutableStateOf(true) }
+                            TermsScreen(
+                                isTosAccepted = isTosAccepted,
+                                onContinue = { navController.popBackStack() }
+                            )
                         }
                         composable(
                             route = "${RootRoute.SelectApps.route}{mode}",

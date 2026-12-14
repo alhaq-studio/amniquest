@@ -691,19 +691,6 @@ private fun ShortcutListColumn(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = horizontalAlignment
     ) {
-        if (shortcuts.isEmpty()) {
-            TextButton(onClick = onAddShortcutsClick) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Default.Add, contentDescription = "Add Shortcuts")
-                    Spacer(Modifier.size(4.dp))
-                    Text(
-                        text = "Add Shortcuts",
-                        fontWeight = FontWeight.Light,
-                        fontSize = clampedSp.sp
-                    )
-                }
-            }
-        }
         shortcuts.forEach { item ->
             val label = if (uppercase) item.label.uppercase() else item.label
             if (pillStyle || outlinedPill) {
@@ -743,6 +730,24 @@ private fun ShortcutListColumn(
                             onLongClick = item.onLongClick
                         )
                 )
+            }
+        }
+        // The built-in Stats entry is always present, so treat <= 1 as "no user shortcuts yet".
+        if (shortcuts.size <= 1) {
+            TextButton(onClick = onAddShortcutsClick) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Add Shortcuts",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.size(4.dp))
+                    Text(
+                        text = "Add Shortcuts",
+                        fontWeight = FontWeight.Light,
+                        fontSize = clampedSp.sp
+                    )
+                }
             }
         }
     }
@@ -982,11 +987,7 @@ private fun BentoTopLayout(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (shortcuts.isEmpty()) {
-                    TextButton(onClick = onAddShortcutsClick) {
-                        Text("Add Shortcuts")
-                    }
-                } else {
+                run {
                     shortcuts.forEach { item ->
                         Surface(
                             shape = RoundedCornerShape(20.dp),
@@ -1003,6 +1004,20 @@ private fun BentoTopLayout(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                             )
+                        }
+                    }
+                    // The built-in Stats entry is always present, so treat <= 1 as "no user shortcuts yet".
+                    if (shortcuts.size <= 1) {
+                        TextButton(onClick = onAddShortcutsClick) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Add Shortcuts",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.size(4.dp))
+                                Text("Add Shortcuts")
+                            }
                         }
                     }
                 }
