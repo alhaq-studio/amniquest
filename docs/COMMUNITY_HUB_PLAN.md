@@ -238,18 +238,11 @@ Verified findings from `supabase_mcp` (`get_advisors`, `get_issues`, `list_migra
 
 ## 9. Future Migration & Separation: AmniQuest Standalone Supabase Project
 
-**Conclusion:** Yes, AmniQuest can migrate cleanly off the shared Al-Haq Studio / AmniShield Supabase project (`jrgpmcomvibgklmvnxud`) whenever scale or governance requires a dedicated backend.
+**Conclusion:** Yes, AmniQuest can migrate cleanly off the shared Al-Haq Studio / AmniShield Supabase project (`jrgpmcomvibgklmvnxud`) whenever scale, billing, or governance warrants a dedicated backend.
 
-- **Existing Isolation Advantage:** AmniQuest already isolates its tables in the `amniquest` schema (`profiles`, `quests`, `quest_stats`, `ai_feedback`, `username_history`) and storage buckets (`amniquest-avatars`, `amniquest-ai-feedback`), separate from AmniShield's `public.*` tables.
-- **Portability Rules for Community Hub:**
-  - Place 100% of Community Hub tables, views, triggers, and RPCs inside `amniquest` and `amniquest_private` with **zero foreign keys or joins to `public.*`**.
-  - Never query `amniquest.user_app_directory` from client code (keep it strictly admin/service-role only).
-- **Standalone Migration Runbook (When Splitting):**
-  1. Provision a dedicated Supabase project for AmniQuest.
-  2. Export/import `auth.users` + `auth.identities` for accounts linked to `amniquest.profiles` (preserving `UUID` primary keys and password hashes) or execute an authenticated token-migration window.
-  3. Dump and restore `--schema=amniquest --schema=amniquest_private` plus `amniquest-avatars` storage objects.
-  4. Deploy dedicated AmniQuest Edge Functions (`delete-account`, optional FCM wake-up trigger) and update `SUPABASE_URL`, `SUPABASE_API_KEY`, and Google/deep-link OAuth redirects.
-  5. Leave dual-app users' `AmniShield` profiles and `public.*` E2EE sync records completely untouched in `jrgpmcomvibgklmvnxud`.
+- **Existing Isolation Advantage:** AmniQuest isolates all tables, views, triggers, and RPCs inside `amniquest` and `amniquest_private` (plus `amniquest-avatars` and `amniquest-ai-feedback` storage buckets) with **zero foreign keys referencing AmniShield's `public.*` tables**.
+- **Single-Source Separation Blueprint (Central Auth + Data Split):** For the complete live asset inventory (`20` tables/views, `21` `auth.users` FKs to drop, storage buckets, Edge Function touchpoints, asymmetric `ES256` JWKS + Custom OIDC federation, and 6-phase runbook), see [docs/SUPABASE_PROJECT_SEPARATION_PLAN.md](SUPABASE_PROJECT_SEPARATION_PLAN.md).
+- **Portability Rule:** Never add foreign keys or joins from `amniquest` to `public.*`, and never query `amniquest.user_app_directory` from client code.
 
 ---
 

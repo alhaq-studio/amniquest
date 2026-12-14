@@ -96,10 +96,19 @@ For full external behavioral/Islamic psychology research, codebase UX audit, and
 | **P1** | Core UX, Tracking & Reminder Architecture | Expand `AmniDesignSystem.kt`, reactive Home `StateFlow` + `"+N more"`, 1-tap inline `SWIFT_MARK` check-off, 1-tap Settings, `AmniBottomSheet` migration, 4-step onboarding with starter packs, progressive disclosure in `SetupTemplate`, rolling 30-day consistency + 1-day grace, Reflection Journal History viewer, and minute-precision cue-based reminders with `Mark Done` / `Snooze 15m`. | **COMPLETED** |
 | **P2** | Expanded Templates & Behavioral Polish | Rebalance `all.json` into 5 intent-ordered categories, add 12 upgraded/new templates with 2-minute versions and Salah/routine cues, Starter Packs carousel, 66-day automaticity progress, Tawbah / Fresh Start recovery flow, inline "Shine" feedback + Niyyah prompt, reminder fading, Khushu'/Dhikr unlock pause, and Room migration for reflections + rich completion metadata. | **COMPLETED** |
 
+### v0.0.2 Community Hub, Official Circles & Safety Release Prep (`feature/community-hub`)
+For full security rules, RLS audit, Play/F-Droid compliance checklists, and Phases 0-7 ledger, refer to [docs/COMMUNITY_HUB_PLAN.md](docs/COMMUNITY_HUB_PLAN.md).
+
+| # | Milestone | Scope | Status |
+| :--- | :--- | :--- | :--- |
+| **1** | Community Hub & Official Topic Circles | Invite-only circles, preset nudges, zero-script recommendations, `SupervisionManager` PIN lock, Room `MIGRATION_3_4`, FOSS polling/sync workers, and `My Circles` + `Explore` topic tabs. | **COMPLETED** |
+| **2** | Two-Layer Backup, Settings Accordion & Profile Polish | Automatic local + SAF folder backups, `LoginDetailsScreen` (`Password First` + 30-day username lock), default-launcher refresh, accordion `SettingsScreen`, and card-based `UserInfoScreen`. | **COMPLETED** |
+
 ### Future Roadmap
 | Version | Target Feature / Initiative | Description | Status |
 | :--- | :--- | :--- | :--- |
 | **v0.1.0** | Advanced Model Profiling & NPU Optimization | Dynamic NPU delegate selection, runtime benchmark metrics, and inference latency auto-tuning across SoCs. | Planned |
 | **v0.2.0** | Advanced Widget Ecosystem | Interactive home screen AppWidgets for quick habit logging, streak tracking, and focus timers. | In Design |
 | **v0.3.0** | Wear OS Companion App | Smartwatch companion app for quick habit check-ins and active focus session monitoring. | Planned |
-| **v0.4.0** | Peer Accountability Network | Optional encrypted friend challenges and streak sharing via Supabase Realtime. | Exploring |
+| **v0.4.0** | Dedicated AmniQuest Supabase Project & Central Auth Federation | Split `amniquest` & `amniquest_private` off shared `jrgpmcomvibgklmvnxud` using asymmetric `ES256` JWKS + Custom OIDC federation so one Al-Haq Studio identity persists across backends; see [docs/SUPABASE_PROJECT_SEPARATION_PLAN.md](docs/SUPABASE_PROJECT_SEPARATION_PLAN.md). | Planned (Deferred) |
+| **v0.4.x** | Read-Only Third-Party Companion API | Scoped OAuth 2.1 read-only tokens + RLS / Edge Functions for safe third-party & open-source progress integrations without mutating app state. | Exploring |
